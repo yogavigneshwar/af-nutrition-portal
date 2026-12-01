@@ -2,12 +2,11 @@
 
 import React, { useState } from 'react';
 import { 
-  Clock, Flame, CheckCircle, ArrowRight, 
-  UtensilsCrossed, Printer, AlertCircle, Sparkles 
+  CheckCircle, ArrowRight, Printer 
 } from 'lucide-react';
 import { Order, OrderStatus } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { formatCurrency, formatTime, formatDate } from '../../lib/utils';
+import { formatCurrency, formatTime } from '../../lib/utils';
 import { InvoiceModal } from '../common/InvoiceModal';
 
 export const KitchenKanban: React.FC = () => {
@@ -15,10 +14,11 @@ export const KitchenKanban: React.FC = () => {
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
 
-  const pendingOrders = orders.filter(o => o.orderStatus === 'PENDING');
-  const preparingOrders = orders.filter(o => o.orderStatus === 'PREPARING');
-  const readyOrders = orders.filter(o => o.orderStatus === 'READY');
-  const completedOrders = orders.filter(o => o.orderStatus === 'COMPLETED').slice(0, 10);
+  // Only two stages: 1. In Preparation, 2. Dispatched
+  const preparingOrders = orders.filter(
+    o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING' || o.orderStatus === 'READY'
+  );
+  const dispatchedOrders = orders.filter(o => o.orderStatus === 'COMPLETED').slice(0, 20);
 
   const handlePrintOrderInvoice = (order: Order) => {
     const inv = invoices.find(i => i.orderId === order.id || i.invoiceNumber === order.id);
@@ -79,7 +79,7 @@ export const KitchenKanban: React.FC = () => {
 
         <button
           onClick={() => handlePrintOrderInvoice(order)}
-          className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+          className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
           title="Print Kitchen Token / Invoice"
         >
           <Printer className="w-4 h-4" />
@@ -107,8 +107,9 @@ export const KitchenKanban: React.FC = () => {
       {/* Action Transition Button */}
       {nextStatus && nextLabel && (
         <button
+          type="button"
           onClick={() => updateOrderStatus(order.id, nextStatus)}
-          className={`w-full py-2.5 rounded-xl text-xs font-bold text-white shadow-sm flex items-center justify-center space-x-1.5 transition-all ${btnColor}`}
+          className={`w-full py-2.5 rounded-xl text-xs font-bold text-white shadow-sm flex items-center justify-center space-x-1.5 transition-all cursor-pointer ${btnColor}`}
         >
           <span>{nextLabel}</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -119,101 +120,51 @@ export const KitchenKanban: React.FC = () => {
 
   return (
     <div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-        {/* Column 1: Pending */}
-        <div className="bg-white rounded-3xl p-4 border border-emerald-100/90 shadow-sm flex flex-col min-h-[500px]">
-          <div className="flex items-center justify-between pb-3 mb-3 border-b border-emerald-100">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Column 1: In Preparation */}
+        <div className="bg-white rounded-3xl p-5 border border-emerald-100/90 shadow-sm flex flex-col min-h-[520px]">
+          <div className="flex items-center justify-between pb-3 mb-4 border-b border-emerald-100">
             <div className="flex items-center space-x-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-gold-500 animate-pulse" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-950">1. Pending</h3>
+              <div className="w-2.5 h-2.5 rounded-full bg-brand-500 animate-pulse" />
+              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-950">1. In Preparation</h3>
             </div>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-gold-100 text-gold-900 border border-gold-200">
-              {pendingOrders.length}
-            </span>
-          </div>
-
-          <div className="space-y-3 flex-1 overflow-y-auto custom-scrollbar">
-            {pendingOrders.length === 0 ? (
-              <div className="h-40 flex items-center justify-center text-center text-xs text-slate-400">
-                No orders pending
-              </div>
-            ) : (
-              pendingOrders.map(order => 
-                renderOrderCard(order, 'PREPARING', 'Start Blender Station', 'bg-gold-600 hover:bg-gold-700 text-slate-950 font-black')
-              )
-            )}
-          </div>
-        </div>
-
-        {/* Column 2: Preparing */}
-        <div className="bg-white rounded-3xl p-4 border border-emerald-100/90 shadow-sm flex flex-col min-h-[500px]">
-          <div className="flex items-center justify-between pb-3 mb-3 border-b border-emerald-100">
-            <div className="flex items-center space-x-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-brand-500 animate-spin" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-950">2. In Preparation</h3>
-            </div>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-brand-100 text-brand-900 border border-brand-200">
+            <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-brand-100 text-brand-900 border border-brand-200">
               {preparingOrders.length}
             </span>
           </div>
 
           <div className="space-y-3 flex-1 overflow-y-auto custom-scrollbar">
             {preparingOrders.length === 0 ? (
-              <div className="h-40 flex items-center justify-center text-center text-xs text-slate-400">
-                No orders in preparation
+              <div className="h-48 flex items-center justify-center text-center text-xs text-slate-400">
+                No orders currently in preparation
               </div>
             ) : (
               preparingOrders.map(order => 
-                renderOrderCard(order, 'READY', 'Mark Ready for Counter', 'bg-brand-600 hover:bg-brand-700 font-bold')
+                renderOrderCard(order, 'COMPLETED', 'Mark as Dispatched', 'bg-gradient-to-r from-brand-600 to-emerald-700 hover:from-brand-500 hover:to-emerald-600 font-bold')
               )
             )}
           </div>
         </div>
 
-        {/* Column 3: Ready for Counter */}
-        <div className="bg-white rounded-3xl p-4 border border-emerald-100/90 shadow-sm flex flex-col min-h-[500px]">
-          <div className="flex items-center justify-between pb-3 mb-3 border-b border-emerald-100">
+        {/* Column 2: Dispatched */}
+        <div className="bg-white rounded-3xl p-5 border border-emerald-100/90 shadow-sm flex flex-col min-h-[520px]">
+          <div className="flex items-center justify-between pb-3 mb-4 border-b border-emerald-100">
             <div className="flex items-center space-x-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-950">3. Ready for Counter</h3>
+              <CheckCircle className="w-4 h-4 text-emerald-600" />
+              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-950">2. Dispatched</h3>
             </div>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold">
-              {readyOrders.length}
+            <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+              {dispatchedOrders.length}
             </span>
           </div>
 
           <div className="space-y-3 flex-1 overflow-y-auto custom-scrollbar">
-            {readyOrders.length === 0 ? (
-              <div className="h-40 flex items-center justify-center text-center text-xs text-slate-400">
-                No orders ready
+            {dispatchedOrders.length === 0 ? (
+              <div className="h-48 flex items-center justify-center text-center text-xs text-slate-400">
+                No dispatched orders yet
               </div>
             ) : (
-              readyOrders.map(order => 
-                renderOrderCard(order, 'COMPLETED', 'Hand Over / Complete', 'bg-slate-900 hover:bg-slate-800 font-bold')
-              )
-            )}
-          </div>
-        </div>
-
-        {/* Column 4: Completed */}
-        <div className="bg-white rounded-3xl p-4 border border-emerald-100/90 shadow-sm flex flex-col min-h-[500px]">
-          <div className="flex items-center justify-between pb-3 mb-3 border-b border-emerald-100">
-            <div className="flex items-center space-x-2">
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-950">4. Dispatched</h3>
-            </div>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-              {completedOrders.length}
-            </span>
-          </div>
-
-          <div className="space-y-3 flex-1 overflow-y-auto custom-scrollbar">
-            {completedOrders.length === 0 ? (
-              <div className="h-40 flex items-center justify-center text-center text-xs text-slate-400">
-                No completed orders yet
-              </div>
-            ) : (
-              completedOrders.map(order => renderOrderCard(order))
+              dispatchedOrders.map(order => renderOrderCard(order))
             )}
           </div>
         </div>

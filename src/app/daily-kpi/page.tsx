@@ -1,23 +1,35 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { 
   Calendar, CalendarCheck, ChevronLeft, ChevronRight, Search, Filter, 
   Coffee, DollarSign, Users, ShoppingBag, ArrowRight, Printer, Sparkles, 
-  CheckCircle2, Clock, Receipt, UserCheck, Flame, PieChart, BarChart2
+  CheckCircle2, Clock, Receipt, UserCheck, Flame, PieChart, BarChart2, FileSpreadsheet
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatCurrency, formatDate, formatTime } from '../../lib/utils';
+import { formatCurrency, formatDate, formatTime, getLocalDateString, addDaysToDateString } from '../../lib/utils';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
 import { CustomerProfileModal } from '../../components/customers/CustomerProfileModal';
+import { WeeklyRecordsPanel } from '../../components/reports/WeeklyRecordsPanel';
 import { Invoice, Customer } from '../../types';
 
-export default function DailyKpiPage() {
+function DailyKpiContent() {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'weekly' ? 'weekly' : 'daily';
+  const [activeView, setActiveView] = useState<'daily' | 'weekly'>(initialTab);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'weekly') {
+      setActiveView('weekly');
+    }
+  }, [searchParams]);
+
   const { shakeLogs, invoices, orders, customers } = useApp();
 
   // Current Local Date as default
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = useMemo(() => getLocalDateString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -31,15 +43,11 @@ export default function DailyKpiPage() {
 
   // Quick Date Navigation Handlers
   const handlePrevDay = () => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() - 1);
-    setSelectedDate(d.toISOString().split('T')[0]);
+    setSelectedDate(prev => addDaysToDateString(prev, -1));
   };
 
   const handleNextDay = () => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + 1);
-    setSelectedDate(d.toISOString().split('T')[0]);
+    setSelectedDate(prev => addDaysToDateString(prev, 1));
   };
 
   const handleSetToday = () => {
@@ -234,6 +242,38 @@ export default function DailyKpiPage() {
 
   return (
     <div className="space-y-6 pb-12">
+      {/* Daily vs Weekly Mode Switcher */}
+      <div className="flex items-center space-x-2 bg-white p-1.5 rounded-2xl border border-emerald-100 shadow-sm w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveView('daily')}
+          className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeView === 'daily'
+              ? 'bg-gradient-to-r from-forest-900 to-brand-800 text-gold-300 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+          }`}
+        >
+          <CalendarCheck className="w-4 h-4" />
+          <span>Daily KPI View</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveView('weekly')}
+          className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeView === 'weekly'
+              ? 'bg-gradient-to-r from-forest-900 to-brand-800 text-gold-300 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          <span>Weekly Customer Records (Excel Export)</span>
+        </button>
+      </div>
+
+      {activeView === 'weekly' ? (
+        <WeeklyRecordsPanel />
+      ) : (
+        <>
       {/* Top Header & Calendar Date Picker Toolbar */}
       <div className="bg-gradient-to-r from-[#031d15] via-[#052b20] to-[#031d15] rounded-3xl p-6 text-white border border-emerald-800/60 shadow-xl relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
@@ -707,6 +747,16 @@ export default function DailyKpiPage() {
           onOpenShakeLogger={() => {}}
         />
       )}
+        </>
+      )}
     </div>
+  );
+}
+
+export default function DailyKpiPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-xs font-bold text-slate-500">Loading KPI Reports...</div>}>
+      <DailyKpiContent />
+    </Suspense>
   );
 }

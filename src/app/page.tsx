@@ -134,8 +134,8 @@ export default function DashboardPage() {
         />
         <StatCard
           title="Live Kitchen Orders"
-          value={metrics.pendingOrders}
-          subtitle={`${metrics.readyOrders} ready on TV monitor`}
+          value={metrics.kitchenActive}
+          subtitle={`${orders.filter(o => o.orderStatus === 'COMPLETED').length} dispatched`}
           icon={<UtensilsCrossed className="w-5 h-5" />}
           color="gold"
         />
@@ -224,15 +224,15 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between mb-2.5">
                 <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                  Preparing in Kitchen ({orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING').length})
+                  In Preparation ({orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING' || o.orderStatus === 'READY').length})
                 </span>
                 <Badge variant="warning">In Progress</Badge>
               </div>
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING').length === 0 ? (
+                {orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING' || o.orderStatus === 'READY').length === 0 ? (
                   <div className="text-center py-6 text-xs text-slate-400">All prep orders completed!</div>
                 ) : (
-                  orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING').map(o => (
+                  orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING' || o.orderStatus === 'READY').map(o => (
                     <div key={o.id} className="bg-white rounded-xl p-2.5 border border-amber-100 shadow-sm flex items-center justify-between">
                       <div className="flex items-center space-x-2.5">
                         <span className="px-2 py-1 rounded-lg bg-gold-600 text-white font-black text-xs">
@@ -252,20 +252,20 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Ready for Pickup Column */}
+            {/* Dispatched Column */}
             <div className="bg-emerald-50/50 rounded-2xl p-3.5 border border-emerald-200/60">
               <div className="flex items-center justify-between mb-2.5">
                 <span className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Ready for Pickup ({orders.filter(o => o.orderStatus === 'READY').length})
+                  Dispatched ({orders.filter(o => o.orderStatus === 'COMPLETED').length})
                 </span>
-                <Badge variant="success">Calling Now</Badge>
+                <Badge variant="success">Completed</Badge>
               </div>
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {orders.filter(o => o.orderStatus === 'READY').length === 0 ? (
-                  <div className="text-center py-6 text-xs text-slate-400">No tokens awaiting pickup.</div>
+                {orders.filter(o => o.orderStatus === 'COMPLETED').length === 0 ? (
+                  <div className="text-center py-6 text-xs text-slate-400">No dispatched orders yet.</div>
                 ) : (
-                  orders.filter(o => o.orderStatus === 'READY').map(o => (
+                  orders.filter(o => o.orderStatus === 'COMPLETED').slice(0, 6).map(o => (
                     <div key={o.id} className="bg-white rounded-xl p-2.5 border border-emerald-200 shadow-sm flex items-center justify-between">
                       <div className="flex items-center space-x-2.5">
                         <span className="px-2 py-1 rounded-lg bg-emerald-600 text-white font-black text-xs shadow-sm">
@@ -273,7 +273,7 @@ export default function DashboardPage() {
                         </span>
                         <div>
                           <div className="text-xs font-bold text-slate-800">{o.customerName}</div>
-                          <div className="text-[10px] text-emerald-700 font-bold">Counter Pickup Ready</div>
+                          <div className="text-[10px] text-emerald-700 font-bold">Dispatched</div>
                         </div>
                       </div>
                       <span className="text-[10px] font-semibold text-slate-400">{formatTime(o.createdAt)}</span>

@@ -66,9 +66,34 @@ export interface Customer {
   remarks?: string;
   associateId?: string;
   convertedToAssociateAt?: string;
+  heightCm?: number;
+  weightKg?: number;
+  bmi?: number;
   
   createdAt: string;
   updatedAt: string;
+}
+
+export interface BmiRecord {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  gender: 'Male' | 'Female' | 'Other';
+  age: number;
+  date: string;
+  heightCm: number;
+  weightKg: number;
+  bmi: number;
+  category: 'Underweight' | 'Normal Weight' | 'Overweight' | 'Obese';
+  idealWeightRange: string;
+  targetWeightKg?: number;
+  bodyFatPercent?: number;
+  visceralFat?: number;
+  waistCm?: number;
+  notes?: string;
+  recordedBy: string;
+  createdAt: string;
 }
 
 export type ProductCategory = 'Shakes' | 'Combos' | 'Energy Teas' | 'Protein Snacks' | 'Add-ons' | 'Supplements';

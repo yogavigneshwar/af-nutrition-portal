@@ -5,11 +5,11 @@ import { useRouter } from 'next/navigation';
 import { 
   User, Phone, Mail, MapPin, Calendar, 
   Coffee, UtensilsCrossed, 
-  CreditCard, ArrowRight, ShieldCheck, HeartPulse, RefreshCw, Sparkles, Award, CheckCircle2, Trash2
+  CreditCard, ArrowRight, ShieldCheck, HeartPulse, RefreshCw, Sparkles, Award, CheckCircle2, Trash2, AlertTriangle, Lock
 } from 'lucide-react';
 import { Customer } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { formatCurrency, formatDate, formatTime } from '../../lib/utils';
+import { formatCurrency, formatDate, formatTime, getPlanDaysStats } from '../../lib/utils';
 import { Modal } from '../common/Modal';
 import { Badge } from '../common/Badge';
 
@@ -39,6 +39,13 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
   const customerOrders = orders.filter(o => o.customerId === customer.id);
   const customerInvoices = invoices.filter(i => i.customerId === customer.id);
 
+  const daysStats = getPlanDaysStats(customer.startDate, customer.endDate, customer.durationInDays);
+  const pendingInvoiceDue = customerInvoices
+    .filter(i => i.balanceDue > 0 || i.paymentStatus !== 'Paid')
+    .reduce((sum, i) => sum + (i.balanceDue > 0 ? i.balanceDue : Math.max(0, i.total - (i.amountPaid || 0))), 0);
+  const effectiveBalanceDue = Math.max(customer.balanceDue || 0, pendingInvoiceDue);
+  const hasPendingBalance = effectiveBalanceDue > 0 || customer.paymentStatus !== 'Paid' || customerInvoices.some(i => i.paymentStatus !== 'Paid' || i.balanceDue > 0);
+
   const isAssociate = customer.customerType === 'Associate' || customer.customerType === 'JP Member';
 
   const getCustomerTypeVariant = (type: string) => {
@@ -53,7 +60,9 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
   };
 
   const handlePromoteToAssociate = () => {
-    promoteCustomerToAssociate(customer.id, promoteNotes);
+    if (hasPendingBalance) return;
+    const promoted = promoteCustomerToAssociate(customer.id, promoteNotes);
+    if (!promoted) return;
     setShowPromoteConfirm(false);
     setIsPromoted(true);
     setTimeout(() => setIsPromoted(false), 5000);
@@ -164,9 +173,13 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
           <div className="mt-4 p-4 rounded-2xl bg-[#021811] border border-gold-400/50 text-white space-y-3 shadow-xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-gold-400 animate-pulse" />
+                {hasPendingBalance ? (
+                  <Lock className="w-4 h-4 text-rose-400" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-gold-400 animate-pulse" />
+                )}
                 <h4 className="font-black text-xs text-gold-300 uppercase tracking-wider">
-                  Confirm Shift to Associate Member
+                  {hasPendingBalance ? 'Full Payment Required Before Associate Shift' : 'Confirm Shift to Associate Member'}
                 </h4>
               </div>
               <button
@@ -177,26 +190,51 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                 ✕ Cancel
               </button>
             </div>
-            <p className="text-xs text-brand-100/90 leading-relaxed">
-              Elevating <strong>{customer.fullName}</strong> ({customer.id}) to <strong>Associate Partner</strong>. All past shake balances ({customer.remainingShakes} shakes remaining), invoices, visits, and order records will seamlessly move into the <strong>Associate Registry</strong>.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                placeholder="Optional promotion note (e.g. Partner onboarding batch 1)..."
-                value={promoteNotes}
-                onChange={(e) => setPromoteNotes(e.target.value)}
-                className="flex-1 px-3.5 py-2 rounded-xl bg-black/50 border border-emerald-700/60 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-gold-400"
-              />
-              <button
-                type="button"
-                onClick={handlePromoteToAssociate}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-white text-xs font-black shadow-lg shadow-gold-950/30 flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <CheckCircle2 className="w-4 h-4 text-white" />
-                <span>Confirm Shift</span>
-              </button>
-            </div>
+
+            {hasPendingBalance ? (
+              <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs space-y-2.5">
+                <p className="text-rose-200 font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>
+                    <strong>{customer.fullName}</strong> still has an unpaid balance of <strong className="text-amber-300">{formatCurrency(effectiveBalanceDue)}</strong> ({customer.paymentStatus}). Only customers who have completed 100% full payment can be shifted to Associate!
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    router.push(`/billing?search=${customer.phone || customer.fullName}`);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-gold-500 hover:from-amber-500 hover:to-gold-400 text-slate-950 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-md"
+                >
+                  <span>Go to Billing & Complete Full Payment</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-brand-100/90 leading-relaxed">
+                  Elevating <strong>{customer.fullName}</strong> ({customer.id}) to <strong>Associate Partner</strong>. All past shake balances ({customer.remainingShakes} shakes remaining), invoices, and order records will seamlessly move into the <strong>Associate Registry</strong>.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    placeholder="Optional promotion note (e.g. Partner onboarding batch 1)..."
+                    value={promoteNotes}
+                    onChange={(e) => setPromoteNotes(e.target.value)}
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-black/50 border border-emerald-700/60 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-gold-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePromoteToAssociate}
+                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-white text-xs font-black shadow-lg shadow-gold-950/30 flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-white" />
+                    <span>Confirm Shift</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -226,9 +264,17 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
           </div>
 
           <div className="bg-forest-950/60 rounded-2xl p-3 border border-brand-700/40">
-            <p className="text-[10px] uppercase font-bold text-gold-400">Total Visits</p>
-            <p className="text-xs font-bold text-white mt-0.5">{customer.clubVisitsCount} Club Visits</p>
-            <p className="text-[10px] text-brand-200/70 mt-0.5">{customer.programDuration} Plan</p>
+            <p className="text-[10px] uppercase font-bold text-gold-400">Program Days</p>
+            <p className={`text-sm font-black mt-0.5 ${daysStats.isExpired ? 'text-rose-400' : 'text-white'}`}>
+              {daysStats.isExpired
+                ? 'Expired'
+                : daysStats.isNotStarted
+                ? `${daysStats.totalDays} Days Planned`
+                : `${daysStats.daysRemaining} Days Left`}
+            </p>
+            <p className="text-[10px] text-brand-200/80 mt-0.5">
+              {daysStats.daysCompleted} / {daysStats.totalDays} days completed
+            </p>
           </div>
 
           {customer.balanceDue && customer.balanceDue > 0 ? (

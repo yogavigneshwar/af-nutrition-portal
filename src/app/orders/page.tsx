@@ -27,7 +27,7 @@ export default function OrdersPage() {
             </h2>
           </div>
           <p className="text-xs text-slate-500 font-medium">
-            Live order workflow: Pending Queue <span className="text-gold-600 font-bold">→</span> Preparing <span className="text-emerald-600 font-bold">→</span> Ready for Counter Pickup <span className="text-slate-400 font-bold">→</span> Dispatched.
+            Live order workflow: In Preparation <span className="text-emerald-600 font-bold">→</span> Dispatched.
           </p>
         </div>
 

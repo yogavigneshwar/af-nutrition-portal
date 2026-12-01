@@ -12,13 +12,15 @@ interface InvoiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialMode?: 'standard' | 'thermal';
+  closeButtonLabel?: string;
 }
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ 
   invoice, 
   isOpen, 
   onClose,
-  initialMode = 'standard'
+  initialMode = 'standard',
+  closeButtonLabel = 'Close'
 }) => {
   const { customers, shakeLogs } = useApp();
   const [viewMode, setViewMode] = useState<'standard' | 'thermal'>(initialMode);
@@ -154,12 +156,38 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               <p className="text-slate-500">Customer ID: {invoice.customerId}</p>
             </div>
             <div className="text-right">
-              <p className="font-bold text-emerald-800 uppercase tracking-wider mb-1">Payment Details</p>
+              <p className="font-bold text-emerald-800 uppercase tracking-wider mb-1">
+                {invoice.type === 'PROGRAM_REGISTRATION' ? 'Enrollment & Payment' : 'Payment Details'}
+              </p>
+              {invoice.type === 'PROGRAM_REGISTRATION' && (
+                <p className="font-black text-emerald-800">Joined On: {formatDate(invoice.date)}</p>
+              )}
               <p className="font-bold text-slate-900">Mode: {invoice.paymentMethod}</p>
               <p className="text-slate-600">Type: {invoice.type.replace('_', ' ')}</p>
               {invoice.orderId && <p className="text-slate-500">Order Ref: #{invoice.orderId}</p>}
             </div>
           </div>
+
+          {invoice.type === 'PROGRAM_REGISTRATION' && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-gold-50/50 to-emerald-50 border border-gold-300/70 grid grid-cols-3 gap-3 text-center text-xs">
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-500">Joined Date</p>
+                <p className="font-black text-slate-900 mt-0.5">{formatDate(invoice.date)}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-emerald-700">Paid Today</p>
+                <p className="font-black text-emerald-700 text-sm mt-0.5">
+                  {formatCurrency(invoice.amountPaid !== undefined ? invoice.amountPaid : grandTotal)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-500">Balance Due</p>
+                <p className={`font-black text-sm mt-0.5 ${invoice.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  {invoice.balanceDue > 0 ? formatCurrency(invoice.balanceDue) : 'No Balance'}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Items Table */}
           <table className="w-full text-left text-xs mb-6">
@@ -256,7 +284,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               onClick={onClose}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
             >
-              Close
+              {closeButtonLabel}
             </button>
             <button
               type="button"
@@ -374,7 +402,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               onClick={onClose}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
             >
-              Close
+              {closeButtonLabel}
             </button>
             <button
               type="button"

@@ -3,8 +3,8 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import { 
   Customer, Product, Order, OrderStatus, ShakeIntakeLog, 
-  SeminarAttendance, Invoice, InventoryLog, User, CartItem,
-  PaymentMethod, PaymentStatus, ProgramDuration, CustomerType 
+  SeminarAttendance, Invoice, InventoryLog, User, CartItem, BillPerson,
+  PaymentMethod, PaymentStatus, ProgramDuration, CustomerType, BmiRecord 
 } from '../types';
 import { 
   SEED_USERS, SEED_PRODUCTS, SEED_CUSTOMERS, 
@@ -12,7 +12,7 @@ import {
 } from '../lib/seedData';
 import { 
   generateCustomerId, generateOrderId, generateInvoiceNumber, 
-  calculateProgramDays, calculateTotalPlanCost 
+  calculateProgramDays, calculateTotalPlanCost, getLocalDateString, addDaysToDateString, calculateBmi 
 } from '../lib/utils';
 
 interface AppContextType {
@@ -29,17 +29,39 @@ interface AppContextType {
   seminars: SeminarAttendance[];
   invoices: Invoice[];
   inventoryLogs: InventoryLog[];
+  bmiRecords: BmiRecord[];
   cart: CartItem[];
+  billPersons: BillPerson[];
+  setBillPersons: React.Dispatch<React.SetStateAction<BillPerson[]>>;
+  activePersonId: string;
+  setActivePersonId: (id: string) => void;
   selectedBranch: string;
   setSelectedBranch: (branch: string) => void;
 
   // Customer Actions
-  addCustomer: (data: Partial<Customer>, paymentInfo: { amountPaid: number; paymentMethod: PaymentMethod; notes?: string }) => Customer;
+  addCustomer: (
+    data: Partial<Customer>,
+    paymentInfo: { amountPaid: number; paymentMethod: PaymentMethod; notes?: string },
+    onInvoiceCreated?: (invoice: Invoice) => void
+  ) => Customer;
   deleteCustomer: (customerId: string) => void;
   renewCustomer: (customerId: string, duration: ProgramDuration, customDays?: number, pricePerDay?: number, amountPaid?: number, paymentMethod?: PaymentMethod, extraNutrition?: string) => void;
   updateCustomer: (customerId: string, updates: Partial<Customer>) => void;
   promoteCustomerToAssociate: (customerId: string, notes?: string) => Customer | undefined;
   getCustomerById: (id: string) => Customer | undefined;
+
+  // BMI Actions
+  addBmiRecord: (record: {
+    customerId: string;
+    heightCm: number;
+    weightKg: number;
+    targetWeightKg?: number;
+    bodyFatPercent?: number;
+    visceralFat?: number;
+    waistCm?: number;
+    notes?: string;
+    date?: string;
+  }) => BmiRecord | null;
 
   // POS & Cart Actions
   addToCart: (product: Product, quantity?: number, notes?: string, assignedPersonName?: string, isMember?: boolean, memberCustomerId?: string) => void;
@@ -110,6 +132,10 @@ const STORAGE_KEYS = {
   SEMINARS: 'af_nbos_seminars_v1',
   INVOICES: 'af_nbos_invoices_v1',
   INVENTORY_LOGS: 'af_nbos_inventory_logs_v1',
+  BMI_RECORDS: 'af_nbos_bmi_v1',
+  CART: 'af_nbos_cart_v1',
+  POS_PERSONS: 'af_nbos_pos_persons_v1',
+  POS_ACTIVE_PERSON: 'af_nbos_pos_active_person_v1',
   USER: 'af_nbos_user_v1',
   AUTH: 'af_nbos_auth_v1',
 };
@@ -124,7 +150,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [seminars, setSeminars] = useState<SeminarAttendance[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLog[]>([]);
+  const [bmiRecords, setBmiRecords] = useState<BmiRecord[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [billPersons, setBillPersons] = useState<BillPerson[]>([]);
+  const [activePersonId, setActivePersonId] = useState<string>('');
   const [selectedBranch, setSelectedBranch] = useState<string>('Ayanavaram Main Branch');
   const [isHydrated, setIsHydrated] = useState(false);
 
@@ -137,6 +166,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const storedShakes = localStorage.getItem(STORAGE_KEYS.SHAKES);
       const storedSeminars = localStorage.getItem(STORAGE_KEYS.SEMINARS);
       const storedInvoices = localStorage.getItem(STORAGE_KEYS.INVOICES);
+      const storedBmi = localStorage.getItem(STORAGE_KEYS.BMI_RECORDS);
+      const storedCart = localStorage.getItem(STORAGE_KEYS.CART);
+      const storedPosPersons = localStorage.getItem(STORAGE_KEYS.POS_PERSONS);
+      const storedPosActivePerson = localStorage.getItem(STORAGE_KEYS.POS_ACTIVE_PERSON);
       const storedAuth = localStorage.getItem(STORAGE_KEYS.AUTH);
       const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
 
@@ -146,6 +179,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setShakeLogs(storedShakes ? JSON.parse(storedShakes) : SEED_SHAKE_LOGS);
       setSeminars(storedSeminars ? JSON.parse(storedSeminars) : SEED_SEMINARS);
       setInvoices(storedInvoices ? JSON.parse(storedInvoices) : SEED_INVOICES);
+      setBmiRecords(storedBmi ? JSON.parse(storedBmi) : []);
+      setCart(storedCart ? JSON.parse(storedCart) : []);
+      setBillPersons(storedPosPersons ? JSON.parse(storedPosPersons) : []);
+      setActivePersonId(storedPosActivePerson || '');
 
       if (storedAuth === 'true') {
         setIsAuthenticated(true);
@@ -180,10 +217,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       localStorage.setItem(STORAGE_KEYS.SHAKES, JSON.stringify(shakeLogs));
       localStorage.setItem(STORAGE_KEYS.SEMINARS, JSON.stringify(seminars));
       localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(invoices));
+      localStorage.setItem(STORAGE_KEYS.BMI_RECORDS, JSON.stringify(bmiRecords));
+      localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
+      localStorage.setItem(STORAGE_KEYS.POS_PERSONS, JSON.stringify(billPersons));
+      localStorage.setItem(STORAGE_KEYS.POS_ACTIVE_PERSON, activePersonId);
     } catch (e) {
       console.error('Failed to persist to storage', e);
     }
-  }, [customers, products, orders, shakeLogs, seminars, invoices, isHydrated]);
+  }, [customers, products, orders, shakeLogs, seminars, invoices, bmiRecords, cart, billPersons, activePersonId, isHydrated]);
 
   const login = (email: string, _password?: string, branch?: string): boolean => {
     const found = SEED_USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
@@ -221,7 +262,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // Customer Management
   const addCustomer = (
     data: Partial<Customer>,
-    paymentInfo: { amountPaid: number; paymentMethod: PaymentMethod; notes?: string }
+    paymentInfo: { amountPaid: number; paymentMethod: PaymentMethod; notes?: string },
+    onInvoiceCreated?: (invoice: Invoice) => void
   ): Customer => {
     // Prevent accidental rapid duplicate registrations (same phone & name within 15 seconds)
     const normalizedPhone = (data.phone || '').trim().replace(/\D/g, '');
@@ -235,6 +277,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
 
     if (recentDuplicate) {
+      const existingInv = invoices.find(i => i.customerId === recentDuplicate.id);
+      if (existingInv && onInvoiceCreated) onInvoiceCreated(existingInv);
       return recentDuplicate;
     }
 
@@ -251,11 +295,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       newId = generateCustomerId(idIndex);
     }
 
-    const today = new Date();
-    const startDate = data.startDate || today.toISOString().split('T')[0];
-    const end = new Date(startDate);
-    end.setDate(end.getDate() + durationDays);
-    const endDate = data.endDate || end.toISOString().split('T')[0];
+    const startDate = data.startDate || getLocalDateString();
+    const endDate = data.endDate || addDaysToDateString(startDate, durationDays);
 
     const amountPaid = paymentInfo.amountPaid !== undefined ? Number(paymentInfo.amountPaid) : totalCost;
     const balanceDue = Math.max(0, totalCost - amountPaid);
@@ -337,6 +378,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     setCustomers(prev => [newCustomer, ...prev]);
     setInvoices(prev => [newInvoice, ...prev]);
+    if (onInvoiceCreated) {
+      onInvoiceCreated(newInvoice);
+    }
     return newCustomer;
   };
 
@@ -364,10 +408,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const balanceDue = Math.max(0, planCost - amountPaid);
     const paymentStatus: PaymentStatus = balanceDue === 0 ? 'Paid' : amountPaid > 0 ? 'Partial' : 'Pending';
 
-    const startDate = new Date().toISOString().split('T')[0];
-    const end = new Date();
-    end.setDate(end.getDate() + addedDays);
-    const endDate = end.toISOString().split('T')[0];
+    const startDate = getLocalDateString();
+    const endDate = addDaysToDateString(startDate, addedDays);
 
     setCustomers(prev => prev.map(c => {
       if (c.id === customerId) {
@@ -375,7 +417,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           ...c,
           currentProgram: `${duration} Renewal Package`,
           programDuration: duration,
-          durationInDays: c.durationInDays + addedDays,
+          durationInDays: addedDays,
           startDate: startDate,
           endDate: endDate,
           allottedShakes: c.allottedShakes + addedShakes,
@@ -433,7 +475,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const promoteCustomerToAssociate = (customerId: string, notes?: string): Customer | undefined => {
-    const today = new Date().toISOString().split('T')[0];
+    const target = customers.find(c => c.id === customerId);
+    if (!target) return undefined;
+
+    const hasUnpaidInvoices = invoices.some(i => i.customerId === customerId && (i.balanceDue > 0 || i.paymentStatus !== 'Paid'));
+    if ((target.balanceDue || 0) > 0 || target.paymentStatus !== 'Paid' || hasUnpaidInvoices) {
+      if (typeof window !== 'undefined') {
+        window.alert('Full payment is required before shifting this customer to Associate. Please settle all pending balances in Billing first.');
+      }
+      return undefined;
+    }
+
+    const today = getLocalDateString();
     let updatedCustomer: Customer | undefined;
 
     setCustomers(prev => prev.map(c => {
@@ -459,6 +512,62 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }));
 
     return updatedCustomer;
+  };
+
+  const addBmiRecord = (record: {
+    customerId: string;
+    heightCm: number;
+    weightKg: number;
+    targetWeightKg?: number;
+    bodyFatPercent?: number;
+    visceralFat?: number;
+    waistCm?: number;
+    notes?: string;
+    date?: string;
+  }): BmiRecord | null => {
+    const cust = customers.find(c => c.id === record.customerId);
+    if (!cust) return null;
+
+    const { bmi, category, idealWeightRange } = calculateBmi(record.heightCm, record.weightKg);
+    const now = new Date();
+    const recordDate = record.date || getLocalDateString(now);
+
+    const newRecord: BmiRecord = {
+      id: `BMI-${Date.now()}`,
+      customerId: cust.id,
+      customerName: cust.fullName,
+      customerPhone: cust.phone,
+      gender: cust.gender,
+      age: cust.age,
+      date: recordDate,
+      heightCm: record.heightCm,
+      weightKg: record.weightKg,
+      bmi,
+      category,
+      idealWeightRange,
+      targetWeightKg: record.targetWeightKg,
+      bodyFatPercent: record.bodyFatPercent,
+      visceralFat: record.visceralFat,
+      waistCm: record.waistCm,
+      notes: record.notes,
+      recordedBy: currentUser.name,
+      createdAt: now.toISOString(),
+    };
+
+    setBmiRecords(prev => [newRecord, ...prev]);
+    setCustomers(prev => prev.map(c =>
+      c.id === cust.id
+        ? {
+            ...c,
+            heightCm: record.heightCm,
+            weightKg: record.weightKg,
+            bmi,
+            updatedAt: now.toISOString(),
+          }
+        : c
+    ));
+
+    return newRecord;
   };
 
   const getCustomerById = (id: string) => customers.find(c => c.id === id);
@@ -578,7 +687,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       total: total,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus,
-      orderStatus: 'PENDING',
+      orderStatus: 'PREPARING',
       branch: selectedBranch,
       staffName: currentUser.name,
       remarks: orderInfo.remarks,
@@ -621,7 +730,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       balanceDue: balanceDue,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus,
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalDateString(),
       branch: selectedBranch,
       staffName: currentUser.name,
       notes: orderInfo.remarks,
@@ -685,6 +794,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setOrders(prev => [newOrder, ...prev]);
     setInvoices(prev => [newInvoice, ...prev]);
     clearCart();
+    setBillPersons([]);
+    setActivePersonId('');
 
     return newOrder;
   };
@@ -979,12 +1090,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setShakeLogs(SEED_SHAKE_LOGS);
     setSeminars(SEED_SEMINARS);
     setInvoices(SEED_INVOICES);
+    setBmiRecords([]);
     setCart([]);
+    setBillPersons([]);
+    setActivePersonId('');
   };
 
   // Real-time KPI / Operational Control Room Metrics
   const metrics = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalDateString();
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
@@ -1077,7 +1191,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         seminars,
         invoices,
         inventoryLogs,
+        bmiRecords,
         cart,
+        billPersons,
+        setBillPersons,
+        activePersonId,
+        setActivePersonId,
         selectedBranch,
         setSelectedBranch,
         addCustomer,
@@ -1086,6 +1205,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateCustomer,
         promoteCustomerToAssociate,
         getCustomerById,
+        addBmiRecord,
         addToCart,
         removeFromCart,
         updateCartQuantity,

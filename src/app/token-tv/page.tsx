@@ -23,8 +23,8 @@ export default function TokenTvPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const preparingOrders = orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING');
-  const readyOrders = orders.filter(o => o.orderStatus === 'READY');
+  const preparingOrders = orders.filter(o => o.orderStatus === 'PREPARING' || o.orderStatus === 'PENDING' || o.orderStatus === 'READY');
+  const readyOrders = orders.filter(o => o.orderStatus === 'COMPLETED').slice(0, 6);
 
   return (
     <div className="fixed inset-0 z-50 bg-[#021811] text-white flex flex-col select-none overflow-hidden font-sans">

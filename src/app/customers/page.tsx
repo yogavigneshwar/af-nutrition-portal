@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   Users, UserPlus, Search, Filter, 
   Coffee, UtensilsCrossed, 
-  RefreshCw, Eye, Award, ArrowUpRight, Sparkles, CheckCircle2, ShieldCheck, X, Trash2, AlertTriangle
+  RefreshCw, Eye, Award, ArrowUpRight, Sparkles, CheckCircle2, ShieldCheck, X, Trash2, AlertTriangle, Lock, FileSpreadsheet
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Customer, CustomerType } from '../../types';
@@ -20,7 +20,7 @@ function CustomerContent() {
   const searchParams = useSearchParams();
   const searchParamQuery = searchParams.get('search') || '';
 
-  const { customers, metrics, promoteCustomerToAssociate, deleteCustomer } = useApp();
+  const { customers, invoices, metrics, promoteCustomerToAssociate, deleteCustomer } = useApp();
   const [searchQuery, setSearchQuery] = useState(searchParamQuery);
   const [typeFilter, setTypeFilter] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
@@ -87,9 +87,23 @@ function CustomerContent() {
     }
   };
 
+  const getTargetBalanceDue = (cust: Customer | null) => {
+    if (!cust) return 0;
+    const custInvs = invoices.filter(i => i.customerId === cust.id && (i.balanceDue > 0 || i.paymentStatus !== 'Paid'));
+    const invBal = custInvs.reduce((s, i) => s + (i.balanceDue > 0 ? i.balanceDue : Math.max(0, i.total - (i.amountPaid || 0))), 0);
+    return Math.max(cust.balanceDue || 0, invBal);
+  };
+
+  const hasCustomerPendingPayment = (cust: Customer | null) => {
+    if (!cust) return false;
+    return getTargetBalanceDue(cust) > 0 || cust.paymentStatus !== 'Paid' || invoices.some(i => i.customerId === cust.id && (i.balanceDue > 0 || i.paymentStatus !== 'Paid'));
+  };
+
   const handleConfirmShiftToAssociate = () => {
     if (!shiftTargetCustomer) return;
-    promoteCustomerToAssociate(shiftTargetCustomer.id, shiftNotes);
+    if (hasCustomerPendingPayment(shiftTargetCustomer)) return;
+    const promoted = promoteCustomerToAssociate(shiftTargetCustomer.id, shiftNotes);
+    if (!promoted) return;
     const promotedName = shiftTargetCustomer.fullName;
     setShiftTargetCustomer(null);
     setShiftNotes('');
@@ -151,6 +165,14 @@ function CustomerContent() {
           >
             <Award className="w-4 h-4 text-gold-400" />
             <span>Associate Hub ({metrics.associatesCount || 0})</span>
+          </Link>
+
+          <Link
+            href="/daily-kpi?tab=weekly"
+            className="px-4 py-2.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-xs shadow-xs flex items-center space-x-1.5 transition-all border border-emerald-200"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+            <span>Weekly Records (Excel)</span>
           </Link>
 
           <Link
@@ -514,8 +536,12 @@ function CustomerContent() {
                   <p className="text-xs font-black text-brand-700">{shiftTargetCustomer.remainingShakes} shakes</p>
                 </div>
                 <div className="bg-white/90 p-2 rounded-xl border border-emerald-100">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase">Visits</p>
-                  <p className="text-xs font-black text-slate-800">{shiftTargetCustomer.clubVisitsCount} visits</p>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase">Payment Status</p>
+                  <p className={`text-xs font-black ${hasCustomerPendingPayment(shiftTargetCustomer) ? 'text-rose-600' : 'text-emerald-700'}`}>
+                    {hasCustomerPendingPayment(shiftTargetCustomer)
+                      ? `Bal: ${formatCurrency(getTargetBalanceDue(shiftTargetCustomer))}`
+                      : 'Fully Paid'}
+                  </p>
                 </div>
                 <div className="bg-white/90 p-2 rounded-xl border border-emerald-100">
                   <p className="text-[10px] text-slate-400 font-bold uppercase">Lifetime Spend</p>
@@ -524,28 +550,54 @@ function CustomerContent() {
               </div>
             </div>
 
-            {/* Data Retention Notice */}
-            <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-amber-900 text-xs space-y-1">
-              <p className="font-bold flex items-center gap-1.5 text-amber-950">
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                <span>100% Historical Data Retention Guaranteed</span>
-              </p>
-              <p className="text-[11px] leading-relaxed text-amber-800">
-                All shake intake history, past POS billing receipts, coach counseling notes, and active plan dates will be preserved and automatically linked to the new <strong>Associate ID</strong> in the Associate Registry.
-              </p>
-            </div>
+            {hasCustomerPendingPayment(shiftTargetCustomer) ? (
+              <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-950 text-xs space-y-2.5">
+                <p className="font-black flex items-center gap-1.5 text-rose-800 uppercase tracking-wider">
+                  <Lock className="w-4 h-4 text-rose-600" />
+                  <span>Full Payment Required Before Associate Shift</span>
+                </p>
+                <p className="text-[11px] leading-relaxed text-rose-900 font-medium">
+                  <strong>{shiftTargetCustomer.fullName}</strong> still has an unpaid balance of <strong>{formatCurrency(getTargetBalanceDue(shiftTargetCustomer))}</strong> ({shiftTargetCustomer.paymentStatus}). Customers cannot be converted to Associate until 100% full payment is settled!
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const search = shiftTargetCustomer.phone || shiftTargetCustomer.fullName;
+                    setShiftTargetCustomer(null);
+                    router.push(`/billing?search=${encodeURIComponent(search)}`);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-gold-500 hover:from-amber-500 hover:to-gold-400 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <span>Go to Billing & Settle Balance</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Data Retention Notice */}
+                <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-amber-900 text-xs space-y-1">
+                  <p className="font-bold flex items-center gap-1.5 text-amber-950">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                    <span>100% Historical Data Retention Guaranteed</span>
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-amber-800">
+                    All shake intake history, past POS billing receipts, coach counseling notes, and active plan dates will be preserved and automatically linked to the new <strong>Associate ID</strong> in the Associate Registry.
+                  </p>
+                </div>
 
-            {/* Shift Remarks */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">Promotion Remarks / Reason (Optional):</label>
-              <input
-                type="text"
-                placeholder="e.g. Converted after 3 months nutrition journey; joined associate program"
-                value={shiftNotes}
-                onChange={(e) => setShiftNotes(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200/80 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-              />
-            </div>
+                {/* Shift Remarks */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Promotion Remarks / Reason (Optional):</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Converted after 3 months nutrition journey; joined associate program"
+                    value={shiftNotes}
+                    onChange={(e) => setShiftNotes(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200/80 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  />
+                </div>
+              </>
+            )}
 
             {/* Modal Actions */}
             <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
@@ -559,9 +611,14 @@ function CustomerContent() {
               <button
                 type="button"
                 onClick={handleConfirmShiftToAssociate}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-white text-xs font-black shadow-lg shadow-gold-950/20 flex items-center space-x-1.5 transition-all active:scale-95 border border-gold-300/40 cursor-pointer"
+                disabled={hasCustomerPendingPayment(shiftTargetCustomer)}
+                className={`px-5 py-2.5 rounded-xl text-white text-xs font-black flex items-center space-x-1.5 transition-all border ${
+                  hasCustomerPendingPayment(shiftTargetCustomer)
+                    ? 'bg-slate-300 border-slate-300 cursor-not-allowed text-slate-500'
+                    : 'bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 shadow-lg shadow-gold-950/20 active:scale-95 border-gold-300/40 cursor-pointer'
+                }`}
               >
-                <CheckCircle2 className="w-4 h-4 text-white" />
+                <CheckCircle2 className="w-4 h-4" />
                 <span>Confirm Shift to Associate</span>
               </button>
             </div>

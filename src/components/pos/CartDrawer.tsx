@@ -52,26 +52,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const total = Math.max(0, subtotal - discount);
 
   // Active person reference
-  const activePerson = billPersons.find(p => p.id === activePersonId) || billPersons[0];
+  const activePerson = billPersons.find(p => p.id === activePersonId) || billPersons[0] || null;
 
   // Add another person to this bill
-  const handleAddPerson = () => {
+  const handleAddPerson = (asMember = true) => {
     const newId = `p-${Date.now()}`;
-    const newNum = billPersons.length + 1;
     setBillPersons(prev => [
       ...prev,
-      { id: newId, name: `Member ${newNum}`, isMember: false }
+      asMember
+        ? { id: newId, name: '', isMember: true }
+        : { id: newId, name: 'Walk-in Guest', isMember: false }
     ]);
     setActivePersonId(newId);
   };
 
   // Remove a person from bill
   const handleRemovePerson = (personId: string) => {
-    if (billPersons.length <= 1) return;
-    setBillPersons(prev => prev.filter(p => p.id !== personId));
+    const remaining = billPersons.filter(p => p.id !== personId);
+    setBillPersons(remaining);
     if (activePersonId === personId) {
-      const remaining = billPersons.filter(p => p.id !== personId);
-      setActivePersonId(remaining[0].id);
+      setActivePersonId(remaining[0]?.id || '');
     }
   };
 
@@ -181,124 +181,173 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <Users className="w-3.5 h-3.5 text-brand-700" />
             <span>Members on this Single Bill</span>
           </span>
-          <button
-            type="button"
-            onClick={handleAddPerson}
-            className="text-[10px] font-bold text-gold-900 bg-gold-100 hover:bg-gold-200 border border-gold-300/80 px-2 py-0.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-          >
-            <Plus className="w-3 h-3 text-gold-700" />
-            <span>Add Member / Person</span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => handleAddPerson(true)}
+              className="text-[10px] font-bold text-gold-900 bg-gold-100 hover:bg-gold-200 border border-gold-300/80 px-2 py-0.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
+            >
+              <Plus className="w-3 h-3 text-gold-700" />
+              <span>Add Member</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAddPerson(false)}
+              className="text-[10px] font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg transition-all cursor-pointer"
+            >
+              + Guest
+            </button>
+          </div>
         </div>
 
-        {/* Member Pills Switcher */}
-        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1">
-          {billPersons.map((p, idx) => {
-            const isActive = p.id === activePersonId;
-            return (
-              <div
-                key={p.id}
-                onClick={() => setActivePersonId(p.id)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border ${
-                  isActive
-                    ? 'bg-gradient-to-r from-forest-900 to-brand-800 text-gold-300 border-brand-700 shadow-xs ring-1 ring-gold-400/40'
-                    : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
-                }`}
-              >
-                <span className="w-4 h-4 rounded-full bg-gold-400/20 text-gold-300 flex items-center justify-center text-[10px] font-black">
-                  {idx + 1}
-                </span>
-                <span className="truncate max-w-[110px]">{p.name || `Person ${idx + 1}`}</span>
-                {billPersons.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRemovePerson(p.id);
-                    }}
-                    className="text-slate-400 hover:text-rose-500 ml-0.5"
-                    title="Remove person from bill"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Active Person Config Card */}
-        <div className="p-2.5 rounded-2xl bg-white border border-emerald-200/80 text-xs space-y-2 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase">
-              Person {billPersons.findIndex(p => p.id === activePerson.id) + 1} Profile:
-            </span>
-            <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+        {billPersons.length === 0 ? (
+          <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-300 text-center space-y-2">
+            <p className="text-[11px] font-black text-amber-950">
+              No member added yet!
+            </p>
+            <p className="text-[10px] text-amber-800 font-medium">
+              Add a member or walk-in guest first to unlock shakes & add-ons.
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => handleUpdatePerson(activePerson.id, { isMember: true })}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
-                  activePerson.isMember ? 'bg-brand-600 text-white' : 'text-slate-600'
-                }`}
+                onClick={() => handleAddPerson(true)}
+                className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black cursor-pointer shadow-xs"
               >
-                Member
+                + Select Member
               </button>
               <button
                 type="button"
-                onClick={() => handleUpdatePerson(activePerson.id, { isMember: false, customerId: undefined, name: 'Walk-in Guest' })}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
-                  !activePerson.isMember ? 'bg-slate-900 text-white' : 'text-slate-600'
-                }`}
+                onClick={() => handleAddPerson(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
               >
-                Walk-in
+                + Walk-in Guest
               </button>
             </div>
           </div>
+        ) : (
+          <>
+            {/* Member Pills Switcher */}
+            <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1">
+              {billPersons.map((p, idx) => {
+                const isActive = p.id === activePersonId;
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => setActivePersonId(p.id)}
+                    className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border ${
+                      isActive
+                        ? 'bg-gradient-to-r from-forest-900 to-brand-800 text-gold-300 border-brand-700 shadow-xs ring-1 ring-gold-400/40'
+                        : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-gold-400/20 text-gold-300 flex items-center justify-center text-[10px] font-black">
+                      {idx + 1}
+                    </span>
+                    <span className="truncate max-w-[110px]">{p.name || (p.isMember ? 'Select Member...' : `Guest ${idx + 1}`)}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemovePerson(p.id);
+                      }}
+                      className="text-slate-400 hover:text-rose-500 ml-0.5"
+                      title="Remove person from bill"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
 
-          {activePerson.isMember ? (
-            <div>
-              <select
-                value={activePerson.customerId || ''}
-                onChange={(e) => {
-                  const cust = customers.find(c => c.id === e.target.value);
-                  if (cust) {
-                    handleUpdatePerson(activePerson.id, {
-                      name: cust.fullName,
-                      customerId: cust.id,
-                      phone: cust.phone,
-                      isMember: true,
-                    });
-                  }
-                }}
-                className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 text-xs font-semibold text-slate-900 bg-white"
-              >
-                <option value="">-- Choose Member Profile --</option>
-                {customers.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullName} ({c.phone}) - {c.remainingShakes} shakes left
-                  </option>
-                ))}
-              </select>
-              {activePerson.customerId && (
-                <div className="flex items-center justify-between text-[10px] text-emerald-800 font-bold mt-1 px-1">
-                  <span>✓ Standard Shakes: ₹0 (Plan Quota)</span>
-                  <span>Add-ons: Charged</span>
+            {/* Active Person Config Card */}
+            {activePerson && (
+              <div className="p-2.5 rounded-2xl bg-white border border-emerald-200/80 text-xs space-y-2 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">
+                    Person {billPersons.findIndex(p => p.id === activePerson.id) + 1} Profile:
+                  </span>
+                  <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePerson(activePerson.id, { isMember: true, name: activePerson.customerId ? activePerson.name : '' })}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                        activePerson.isMember ? 'bg-brand-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      Member
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePerson(activePerson.id, { isMember: false, customerId: undefined, name: 'Walk-in Guest' })}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                        !activePerson.isMember ? 'bg-slate-900 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      Walk-in
+                    </button>
+                  </div>
                 </div>
-              )}
-            </div>
-          ) : (
-            <div>
-              <input
-                type="text"
-                placeholder="Guest Name (e.g. Rahul, Friend)"
-                value={activePerson.name === 'Walk-in Guest' ? '' : activePerson.name}
-                onChange={(e) => handleUpdatePerson(activePerson.id, { name: e.target.value || 'Walk-in Guest' })}
-                className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 text-xs font-semibold text-slate-900"
-              />
-              <p className="text-[10px] text-slate-400 mt-1 px-1">Non-member guest drinks billed at retail price.</p>
-            </div>
-          )}
-        </div>
+
+                {activePerson.isMember ? (
+                  <div>
+                    <select
+                      value={activePerson.customerId || ''}
+                      onChange={(e) => {
+                        const cust = customers.find(c => c.id === e.target.value);
+                        if (cust) {
+                          handleUpdatePerson(activePerson.id, {
+                            name: cust.fullName,
+                            customerId: cust.id,
+                            phone: cust.phone,
+                            isMember: true,
+                          });
+                        } else {
+                          handleUpdatePerson(activePerson.id, {
+                            name: '',
+                            customerId: undefined,
+                            phone: undefined,
+                            isMember: true,
+                          });
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 text-xs font-semibold text-slate-900 bg-white"
+                    >
+                      <option value="">-- Choose Member Profile --</option>
+                      {customers.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.fullName} ({c.phone}) - {c.remainingShakes} shakes left
+                        </option>
+                      ))}
+                    </select>
+                    {activePerson.customerId ? (
+                      <div className="flex items-center justify-between text-[10px] text-emerald-800 font-bold mt-1 px-1">
+                        <span>✓ Standard Shakes: ₹0 (Plan Quota)</span>
+                        <span>Add-ons: Charged</span>
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-amber-700 font-bold mt-1 px-1">
+                        Choose a member above to unlock adding drinks.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="Guest Name (e.g. Rahul, Friend)"
+                      value={activePerson.name === 'Walk-in Guest' ? '' : activePerson.name}
+                      onChange={(e) => handleUpdatePerson(activePerson.id, { name: e.target.value || 'Walk-in Guest' })}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 text-xs font-semibold text-slate-900"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1 px-1">Non-member guest drinks billed at retail price.</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* Cart Items List */}
@@ -341,7 +390,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <div className="flex items-center gap-1.5 text-[10px]">
                       <span className="text-slate-400 font-bold">For:</span>
                       <select
-                        value={item.assignedPersonName || activePerson.name}
+                        value={item.assignedPersonName || activePerson?.name || ''}
                         onChange={(e) => {
                           const selectedP = billPersons.find(p => p.name === e.target.value);
                           if (selectedP) {

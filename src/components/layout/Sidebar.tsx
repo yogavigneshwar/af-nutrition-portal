@@ -7,7 +7,7 @@ import {
   LayoutDashboard, ShoppingBag, UtensilsCrossed, 
   Users, UserPlus, UserCheck, Award, 
   Coffee, CalendarCheck, Package, Receipt, 
-  BarChart3, UploadCloud, Tv, Flame, Sparkles, LogOut, LucideIcon
+  BarChart3, UploadCloud, Tv, Flame, Sparkles, LogOut, Activity, FileSpreadsheet, LucideIcon
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
@@ -60,8 +60,10 @@ export const Sidebar: React.FC = () => {
     {
       title: 'Daily Tracking & Wellness',
       items: [
+        { name: 'BMI Checking', href: '/bmi-checking', icon: Activity, badge: 'Height/Wt' },
         { name: 'Daily Shake Intake', href: '/shakes', icon: Coffee, badge: 'Live Tracker' },
         { name: 'Daily KPI Report', href: '/daily-kpi', icon: CalendarCheck, badge: 'Calendar' },
+        { name: 'Weekly Records', href: '/weekly-records', icon: FileSpreadsheet, badge: 'Excel' },
       ]
     },
     {

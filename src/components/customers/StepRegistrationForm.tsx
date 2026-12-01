@@ -116,6 +116,7 @@ export const StepRegistrationForm: React.FC = () => {
     
     try {
       const dailyRate = durationDays > 0 ? Math.round(Number(formData.planCost) / durationDays) : 150;
+      let createdInvId = '';
       const newCust = addCustomer(
         {
           fullName: formData.fullName,
@@ -147,12 +148,15 @@ export const StepRegistrationForm: React.FC = () => {
           amountPaid: Number(formData.amountPaid),
           paymentMethod: formData.paymentMethod,
           notes: formData.paymentNotes,
+        },
+        (createdInvoice) => {
+          createdInvId = createdInvoice.id;
+          setCompletedInvoice(createdInvoice);
         }
       );
 
-      const inv = invoices[0];
-      setCompletedInvoice(inv);
-      setShowInvoiceModal(true);
+      // Direct redirect to BMI Checking with the newly created customer & enrollment bill
+      router.push(`/bmi-checking?customer=${encodeURIComponent(newCust.id)}&bill=${encodeURIComponent(createdInvId)}`);
     } catch (err) {
       console.error('Registration failed:', err);
     } finally {

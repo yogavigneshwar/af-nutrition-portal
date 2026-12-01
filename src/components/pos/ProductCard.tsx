@@ -8,9 +8,16 @@ import { formatCurrency } from '../../lib/utils';
 interface ProductCardProps {
   product: Product;
   onAddToCart: (product: Product) => void;
+  disabled?: boolean;
+  disabledReason?: string;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  onAddToCart,
+  disabled = false,
+  disabledReason,
+}) => {
   const isOutOfStock = product.stock <= 0;
   const isLowStock = product.stock > 0 && product.stock <= product.minStockAlert;
 
@@ -78,16 +85,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart }
         </div>
 
         <button
-          onClick={() => onAddToCart(product)}
-          disabled={isOutOfStock}
+          type="button"
+          onClick={() => !disabled && !isOutOfStock && onAddToCart(product)}
+          disabled={isOutOfStock || disabled}
+          title={disabled ? (disabledReason || 'Add a member first') : undefined}
           className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all ${
-            isOutOfStock
+            isOutOfStock || disabled
               ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-              : 'bg-brand-600 hover:bg-brand-700 text-white shadow-md shadow-brand-600/30 active:scale-95'
+              : 'bg-brand-600 hover:bg-brand-700 text-white shadow-md shadow-brand-600/30 active:scale-95 cursor-pointer'
           }`}
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Add</span>
+          <span>{disabled ? 'Add Member First' : 'Add'}</span>
         </button>
       </div>
     </div>
