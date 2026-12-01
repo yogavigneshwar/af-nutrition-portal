@@ -84,7 +84,7 @@ export const Sidebar: React.FC = () => {
   ];
 
   return (
-    <aside className="w-64 bg-gradient-to-b from-[#031d15] via-[#04241b] to-[#02130e] text-emerald-100 flex flex-col shrink-0 min-h-screen border-r border-emerald-900/60 select-none shadow-2xl">
+    <aside className="w-64 bg-gradient-to-b from-[#031d15] via-[#04241b] to-[#02130e] text-emerald-100 flex flex-col shrink-0 min-h-screen border-r border-emerald-900/60 select-none shadow-2xl print:hidden">
       {/* Brand Header with Emerald & Gold Crest */}
       <div className="p-5 border-b border-emerald-900/50 flex items-center space-x-3 bg-forest-950/40">
         <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-brand-600 via-brand-500 to-gold-400 flex items-center justify-center text-slate-950 font-black text-xl tracking-wider shadow-lg shadow-brand-500/20 ring-2 ring-gold-400/40">

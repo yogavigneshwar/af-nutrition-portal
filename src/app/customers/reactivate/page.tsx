@@ -56,10 +56,10 @@ function ReactivateContent() {
     }
 
     const dailyRate = addedDays > 0 ? Math.round(planCost / addedDays) : 150;
-    renewCustomer(customer.id, duration, customDays, dailyRate, amountPaid, 'UPI');
-    const latestInv = invoices[0];
-    setGeneratedInvoice(latestInv);
-    setShowInvoiceModal(true);
+    renewCustomer(customer.id, duration, customDays, dailyRate, amountPaid, 'UPI', undefined, (createdInv) => {
+      setGeneratedInvoice(createdInv);
+      setShowInvoiceModal(true);
+    });
   };
 
   return (

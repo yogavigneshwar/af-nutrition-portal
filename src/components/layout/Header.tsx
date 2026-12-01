@@ -52,7 +52,7 @@ export const Header: React.FC = () => {
     : [];
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-emerald-100 px-4 lg:px-8 py-3 shadow-sm">
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-emerald-100 px-4 lg:px-8 py-3 shadow-sm print:hidden">
       <div className="flex items-center justify-between gap-4">
         {/* Left: Global Search */}
         <div className="relative flex-1 max-w-md hidden sm:block">

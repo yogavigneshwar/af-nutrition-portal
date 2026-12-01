@@ -45,7 +45,7 @@ interface AppContextType {
     onInvoiceCreated?: (invoice: Invoice) => void
   ) => Customer;
   deleteCustomer: (customerId: string) => void;
-  renewCustomer: (customerId: string, duration: ProgramDuration, customDays?: number, pricePerDay?: number, amountPaid?: number, paymentMethod?: PaymentMethod, extraNutrition?: string) => void;
+  renewCustomer: (customerId: string, duration: ProgramDuration, customDays?: number, pricePerDay?: number, amountPaid?: number, paymentMethod?: PaymentMethod, extraNutrition?: string, onInvoiceCreated?: (invoice: Invoice) => void) => void;
   updateCustomer: (customerId: string, updates: Partial<Customer>) => void;
   promoteCustomerToAssociate: (customerId: string, notes?: string) => Customer | undefined;
   getCustomerById: (id: string) => Customer | undefined;
@@ -397,7 +397,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     pricePerDay = 150, 
     amountPaid = 0, 
     paymentMethod: PaymentMethod = 'UPI',
-    extraNutrition?: string
+    extraNutrition?: string,
+    onInvoiceCreated?: (invoice: Invoice) => void
   ) => {
     const cust = customers.find(c => c.id === customerId);
     if (!cust) return;
@@ -468,6 +469,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     setInvoices(prev => [newInvoice, ...prev]);
+    if (onInvoiceCreated) {
+      onInvoiceCreated(newInvoice);
+    }
   };
 
   const updateCustomer = (customerId: string, updates: Partial<Customer>) => {

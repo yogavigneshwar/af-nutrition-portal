@@ -45,12 +45,12 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
-      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 print:static print:p-0 print:block">
+      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity print:hidden" onClick={onClose} />
       
-      <div className={`relative bg-white rounded-3xl shadow-2xl w-full ${maxWidthStyles[maxWidth]} max-h-[90vh] flex flex-col overflow-hidden border border-slate-100 z-10 animate-in fade-in zoom-in-95 duration-200`}>
+      <div className={`relative bg-white rounded-3xl shadow-2xl w-full ${maxWidthStyles[maxWidth]} max-h-[90vh] flex flex-col overflow-hidden border border-slate-100 z-10 animate-in fade-in zoom-in-95 duration-200 print:static print:max-h-none print:overflow-visible print:shadow-none print:border-none print:animate-none print:transform-none`}>
         {/* Header */}
-        <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 to-white">
+        <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 to-white print:hidden">
           <div>
             <h3 className="text-lg font-bold text-slate-900">{title}</h3>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
@@ -64,7 +64,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto flex-1">
+        <div className="p-6 overflow-y-auto flex-1 print:p-0 print:overflow-visible">
           {children}
         </div>
       </div>

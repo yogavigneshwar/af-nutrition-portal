@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { Printer, CheckCircle, Sparkles, FileText, Receipt, ArrowLeft, Coffee } from 'lucide-react';
 import { Invoice } from '../../types';
-import { formatCurrency, formatDate } from '../../lib/utils';
+import { formatCurrency, formatDate, getLocalDateString, parseLocalDate } from '../../lib/utils';
+import { printInvoiceDocument } from '../../lib/printReceipt';
 import { Modal } from '../common/Modal';
 import { useApp } from '../../context/AppContext';
 
@@ -33,16 +34,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
   if (!invoice) return null;
 
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const subtotal = invoice.subtotal ?? invoice.items.reduce((acc, i) => acc + i.total, 0);
+  const itemsList = invoice.items || [];
+  const subtotal = invoice.subtotal ?? itemsList.reduce((acc, i) => acc + (i.total || 0), 0);
   const discount = invoice.discount || 0;
   const grandTotal = Math.max(0, subtotal - discount);
 
   // Look up customer details for shake quota statistics in thermal slip
-  const cust = customers.find(c => c.id === invoice.customerId || c.phone === invoice.customerPhone);
+  const cust = customers.find(c => c.id === invoice.customerId || (invoice.customerPhone && c.phone === invoice.customerPhone));
   
   // Extract token number from invoiceNumber or orderId (e.g. INV-00005 -> 5)
   const tokenNumMatch = (invoice.invoiceNumber || '').match(/\d+/);
@@ -55,22 +53,40 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const memberBalance = cust ? cust.remainingShakes : 0;
 
   // Today's shake count
-  const todayStr = invoice.date || new Date().toISOString().split('T')[0];
+  const todayStr = invoice.date || getLocalDateString();
   const todayShakesCount = cust ? shakeLogs.filter(s => s.customerId === cust.id && s.date === todayStr).reduce((acc, s) => acc + s.shakeCount, 0) : 0;
   const dailyFreq = cust ? (cust.dailyShakeFrequency || 1) : 1;
 
   // Total shake count in this bill
-  const totalShakesInInvoice = invoice.items.reduce((acc, item) => {
-    const isShake = item.description.toLowerCase().includes('shake') || 
-                    item.description.toLowerCase().includes('combo') ||
-                    item.description.toLowerCase().includes('tea');
-    return acc + (isShake ? item.quantity : 0);
+  const totalShakesInInvoice = itemsList.reduce((acc, item) => {
+    const desc = (item.description || '').toLowerCase();
+    const isShake = desc.includes('shake') || 
+                    desc.includes('combo') ||
+                    desc.includes('tea');
+    return acc + (isShake ? (item.quantity || 1) : 0);
   }, 0) || 1;
 
   // Formatted date & time for thermal print (e.g. "14 Sep 2026, 06:13 PM")
-  const invoiceDateObj = invoice.date ? new Date(invoice.date) : new Date();
-  const dateFormatted = invoiceDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const invoiceDateObj = invoice.date ? parseLocalDate(invoice.date) : new Date();
+  const dateFormatted = isNaN(invoiceDateObj.getTime())
+    ? formatDate(todayStr)
+    : invoiceDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   const timeFormatted = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  const handlePrint = () => {
+    printInvoiceDocument(invoice, viewMode, {
+      tokenNum,
+      dateFormatted,
+      timeFormatted,
+      totalShakesInInvoice,
+      isMember,
+      memberConsumed,
+      memberAllotted,
+      memberBalance,
+      todayShakesCount,
+      dailyFreq,
+    });
+  };
 
   return (
     <Modal 
@@ -201,7 +217,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {invoice.items.map((item, index) => {
+              {itemsList.map((item, index) => {
                 const isQuotaItem = item.unitPrice === 0 || item.total === 0;
 
                 return (
@@ -346,7 +362,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
             {/* Line Items */}
             <div className="space-y-2.5 my-3 text-left">
-              {invoice.items.map((item, idx) => (
+              {itemsList.map((item, idx) => (
                 <div key={idx} className="text-black">
                   <p className="font-mono font-black text-sm leading-snug">
                     {item.quantity}x {item.description}
@@ -390,7 +406,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             {/* Footer Token Reference */}
             <div className="text-center pt-1">
               <p className="font-mono font-black text-xs tracking-wider uppercase text-black">
-                Token: {invoice.invoiceNumber.replace('INV-', 'BILL-')}
+                Token: {(invoice.invoiceNumber || 'BILL-00001').replace('INV-', 'BILL-')}
               </p>
             </div>
           </div>

@@ -27,44 +27,48 @@
 
 @media print {
   @page {
-    margin: 0;
+    margin: 10mm;
     size: auto;
   }
-  body {
-    margin: 0;
-    padding: 0;
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #fff !important;
   }
-  body * {
+  body.printing-invoice-modal * {
     visibility: hidden;
   }
-  #printable-invoice, #printable-invoice * {
+  body.printing-invoice-modal #printable-invoice,
+  body.printing-invoice-modal #printable-invoice *,
+  body.printing-invoice-modal #printable-thermal-slip,
+  body.printing-invoice-modal #printable-thermal-slip * {
     visibility: visible;
   }
-  #printable-invoice {
-    position: absolute;
+  body.printing-invoice-modal #printable-invoice {
+    position: fixed;
     left: 0;
     top: 0;
     width: 100%;
     margin: 0;
-    padding: 20px;
+    padding: 16px;
     background: white;
+    z-index: 99999;
   }
-  #printable-thermal-slip, #printable-thermal-slip * {
-    visibility: visible;
-  }
-  #printable-thermal-slip {
-    position: absolute;
+  body.printing-invoice-modal #printable-thermal-slip {
+    position: fixed;
     left: 50%;
     transform: translateX(-50%);
     top: 0;
     width: 80mm;
     max-width: 80mm;
     margin: 0 auto;
-    padding: 10px;
+    padding: 8px;
     background: white !important;
     color: black !important;
     box-shadow: none !important;
     border: none !important;
+    z-index: 99999;
   }
 }

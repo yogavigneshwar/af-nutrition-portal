@@ -57,14 +57,14 @@ export const LayoutWrapper: React.FC<{ children: React.ReactNode }> = ({ childre
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
+    <div className="flex h-screen overflow-hidden bg-slate-50 print:h-auto print:overflow-visible print:block print:bg-white">
       {/* Left Nav Sidebar */}
       <Sidebar />
 
       {/* Main Operational Canvas */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:overflow-visible print:block">
         <Header />
-        <main className="flex-1 overflow-y-auto custom-scrollbar p-4 lg:p-8 bg-slate-50/60">
+        <main className="flex-1 overflow-y-auto custom-scrollbar p-4 lg:p-8 bg-slate-50/60 print:overflow-visible print:p-0 print:bg-white">
           {children}
         </main>
       </div>
