@@ -28,6 +28,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const { 
     cart, 
     updateCartQuantity, 
+    reassignCartItemPerson,
     removeFromCart, 
     clearCart, 
     createOrder, 
@@ -58,12 +59,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   // Add another person to this bill
   const handleAddPerson = (asMember = true) => {
     const newId = `p-${Date.now()}`;
-    setBillPersons(prev => [
-      ...prev,
-      asMember
-        ? { id: newId, name: '', isMember: true }
-        : { id: newId, name: 'Walk-in Guest', isMember: false }
-    ]);
+    setBillPersons(prev => {
+      const guestCount = prev.filter(p => !p.isMember).length + 1;
+      const defaultGuestName = guestCount === 1 ? 'Walk-in Guest' : `Walk-in Guest ${guestCount}`;
+      return [
+        ...prev,
+        asMember
+          ? { id: newId, name: '', isMember: true }
+          : { id: newId, name: defaultGuestName, isMember: false }
+      ];
+    });
     setActivePersonId(newId);
   };
 
@@ -85,15 +90,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const handleCheckout = () => {
     if (cart.length === 0) return;
 
-    // Combined names for the single bill
-    const uniqueNames = Array.from(new Set(billPersons.map(p => p.name.trim()))).filter(Boolean);
+    // Combine names from BOTH billPersons slots and cart items' assignedPersonName
+    const slotNames = billPersons.map(p => p.name.trim()).filter(Boolean);
+    const itemNames = cart.map(ci => (ci.assignedPersonName || '').trim()).filter(Boolean);
+    const uniqueNames = Array.from(new Set([...slotNames, ...itemNames]));
     const combinedCustomerName = uniqueNames.join(', ') || 'Group Order';
 
-    // Primary customer ID (first registered member if any, or WALK-IN)
+    // Primary customer ID (first registered member from slots or cart items, or WALK-IN)
     const primaryMember = billPersons.find(p => p.isMember && p.customerId);
-    const primaryCustomerId = primaryMember?.customerId || 'WALK-IN';
-    const primaryPhone = primaryMember?.phone || undefined;
-    const isAllWalkIn = !billPersons.some(p => p.isMember);
+    const fallbackCartMemberId = cart.find(ci => ci.isMember && ci.memberCustomerId)?.memberCustomerId;
+    const fallbackCartCustomer = fallbackCartMemberId
+      ? customers.find(c => c.id === fallbackCartMemberId)
+      : undefined;
+
+    const primaryCustomerId = primaryMember?.customerId || fallbackCartCustomer?.id || 'WALK-IN';
+    const primaryPhone = primaryMember?.phone || fallbackCartCustomer?.phone || undefined;
+    const isAllWalkIn = !billPersons.some(p => p.isMember) && !cart.some(ci => ci.isMember);
 
     // If total > 0 (add-ons/retail), status is 'Pending' ("Need to Pay")
     // If total === 0 (all shakes covered by member quotas), status is 'Paid'
@@ -111,12 +123,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
     // Build the exact invoice modal payload
     const invoicePayload: Invoice = {
-      id: `INV-${order.id}`,
-      invoiceNumber: `INV-${order.tokenNumber}`,
+      id: order.invoiceId || `INV-${order.id}`,
+      invoiceNumber: order.invoiceNumber || `INV-${order.tokenNumber}`,
       orderId: order.id,
       customerId: order.customerId,
       customerName: order.customerName,
-      customerPhone: order.customerPhone || 'Walk-in Group',
+      customerPhone: order.customerPhone || (isAllWalkIn ? 'Walk-in Group' : 'Multiple Members'),
       type: 'POS_ORDER',
       items: order.items.map(item => ({
         description: item.productName,
@@ -124,6 +136,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         unitPrice: item.price,
         total: item.subtotal,
         assignedPersonName: item.assignedPersonName,
+        memberCustomerId: item.memberCustomerId,
       })),
       subtotal: order.subtotal,
       tax: 0,
@@ -318,9 +331,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       showShakeBalance
                     />
                     {activePerson.customerId ? (
-                      <div className="flex items-center justify-between text-[10px] text-emerald-800 font-bold mt-1 px-1">
-                        <span>✓ Standard Shakes: ₹0 (Plan Quota)</span>
-                        <span>Add-ons: Charged</span>
+                      <div className="mt-1.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-emerald-800 font-bold px-1">
+                          <span>✓ Standard Shakes: ₹0 (Plan Quota)</span>
+                          <span>Add-ons: Charged</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddPerson(true)}
+                          className="w-full py-1.5 rounded-xl bg-gold-50 hover:bg-gold-100 border border-gold-300/80 text-gold-950 font-black text-[10px] flex items-center justify-center gap-1 transition-all cursor-pointer"
+                        >
+                          <UserPlus className="w-3 h-3 text-gold-700" />
+                          <span>+ Add Another Member to Same Bill</span>
+                        </button>
                       </div>
                     ) : (
                       <p className="text-[10px] text-amber-700 font-bold mt-1 px-1">
@@ -390,21 +413,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         onChange={(e) => {
                           const selectedP = billPersons.find(p => p.name === e.target.value);
                           if (selectedP) {
-                            // Update cart item with new assigned person
-                            item.assignedPersonName = selectedP.name;
-                            item.isMember = selectedP.isMember;
-                            item.memberCustomerId = selectedP.customerId;
-                            // Trigger re-render by touching quantity
-                            updateCartQuantity(item.id || item.product.id, item.quantity);
+                            reassignCartItemPerson(
+                              item.id || item.product.id,
+                              selectedP.name,
+                              selectedP.isMember,
+                              selectedP.customerId
+                            );
                           }
                         }}
                         className="px-2 py-0.5 rounded-lg border border-emerald-200 font-bold text-brand-900 bg-white"
                       >
-                        {billPersons.map(p => (
-                          <option key={p.id} value={p.name}>
-                            {p.name} {p.isMember ? '(Member)' : '(Guest)'}
-                          </option>
-                        ))}
+                        {billPersons
+                          .filter(p => p.name.trim())
+                          .map(p => (
+                            <option key={p.id} value={p.name}>
+                              {p.name} {p.isMember ? '(Member)' : '(Guest)'}
+                            </option>
+                          ))}
                       </select>
                     </div>
 

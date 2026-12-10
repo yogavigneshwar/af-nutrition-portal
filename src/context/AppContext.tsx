@@ -86,6 +86,7 @@ interface AppContextType {
   addToCart: (product: Product, quantity?: number, notes?: string, assignedPersonName?: string, isMember?: boolean, memberCustomerId?: string) => void;
   removeFromCart: (itemIdOrProductId: string) => void;
   updateCartQuantity: (itemIdOrProductId: string, quantity: number) => void;
+  reassignCartItemPerson: (itemIdOrProductId: string, assignedPersonName: string, isMember: boolean, memberCustomerId?: string) => void;
   clearCart: () => void;
   createOrder: (orderInfo: {
     customerId: string;
@@ -814,6 +815,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setCart(prev => prev.map(item => (item.id === itemIdOrProductId || item.product.id === itemIdOrProductId) ? { ...item, quantity } : item));
   };
 
+  const reassignCartItemPerson = (
+    itemIdOrProductId: string,
+    assignedPersonName: string,
+    isMember: boolean,
+    memberCustomerId?: string
+  ) => {
+    setCart(prev =>
+      prev.map(item =>
+        item.id === itemIdOrProductId || item.product.id === itemIdOrProductId
+          ? { ...item, assignedPersonName, isMember, memberCustomerId }
+          : item
+      )
+    );
+  };
+
   const clearCart = () => setCart([]);
 
   const createOrder = (orderInfo: {
@@ -834,9 +850,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const isCoveredShake = isItemMember && item.product.category === 'Shakes';
       const effectivePrice = isCoveredShake ? 0 : item.product.price;
       const itemSubtotal = effectivePrice * item.quantity;
-      const tagPrefix = item.assignedPersonName ? `[${item.assignedPersonName}] ` : '';
       const quotaTag = isCoveredShake ? ' (Plan Quota)' : '';
-      const displayName = `${tagPrefix}${item.product.name}${quotaTag}`;
+      const displayName = `${item.product.name}${quotaTag}`;
 
       return {
         productId: item.product.id,
@@ -847,8 +862,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         subtotal: itemSubtotal,
         notes: item.customNotes,
         assignedPersonName: item.assignedPersonName,
+        memberCustomerId: item.memberCustomerId,
       };
     });
+
+    // Guarantee all member/person names from cart items + orderInfo.customerName are preserved
+    const mergedNames: string[] = [];
+    const seenNames = new Set<string>();
+    const addUniqueName = (raw?: string) => {
+      const n = (raw || '').trim();
+      if (!n || n === 'Group Order') return;
+      const k = n.toLowerCase();
+      if (!seenNames.has(k)) {
+        seenNames.add(k);
+        mergedNames.push(n);
+      }
+    };
+    (orderInfo.customerName || '').split(',').forEach(addUniqueName);
+    orderItems.forEach(oi => addUniqueName(oi.assignedPersonName));
+    const resolvedCustomerName = mergedNames.join(', ') || orderInfo.customerName || 'Group Order';
 
     const subtotal = orderItems.reduce((acc, item) => acc + item.subtotal, 0);
     const tax = 0; // Tax / GST removed
@@ -862,16 +894,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const balanceDue = Math.max(0, total - amountPaid);
     const paymentMethod: PaymentMethod = orderInfo.paymentMethod || 'UPI';
 
-    // Determine next token number
+    // Determine next token number and matching invoice reference
     const maxToken = orders.reduce((max, o) => Math.max(max, o.tokenNumber || 100), 100);
     const tokenNumber = maxToken >= 999 ? 101 : maxToken + 1;
     const orderId = generateOrderId(orders.length);
+    const invoiceId = `INV-${Date.now()}`;
+    const invoiceNumber = generateInvoiceNumber(invoices.length);
 
     const newOrder: Order = {
       id: orderId,
       tokenNumber: tokenNumber,
+      invoiceId: invoiceId,
+      invoiceNumber: invoiceNumber,
       customerId: orderInfo.customerId,
-      customerName: orderInfo.customerName,
+      customerName: resolvedCustomerName,
       customerPhone: orderInfo.customerPhone,
       isWalkIn: orderInfo.isWalkIn,
       items: orderItems,
@@ -902,8 +938,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     // Generate Invoice for POS Order (only add-on amounts are charged)
     const newInvoice: Invoice = {
-      id: `INV-${Date.now()}`,
-      invoiceNumber: generateInvoiceNumber(invoices.length),
+      id: invoiceId,
+      invoiceNumber: invoiceNumber,
       orderId: newOrder.id,
       customerId: newOrder.customerId,
       customerName: newOrder.customerName,
@@ -915,6 +951,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         unitPrice: item.price,
         total: item.subtotal,
         assignedPersonName: item.assignedPersonName,
+        memberCustomerId: item.memberCustomerId,
       })),
       subtotal: subtotal,
       tax: 0,
@@ -1405,6 +1442,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         addToCart,
         removeFromCart,
         updateCartQuantity,
+        reassignCartItemPerson,
         clearCart,
         createOrder,
         settleInvoicePayment,

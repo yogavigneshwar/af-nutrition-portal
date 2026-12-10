@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatCurrency, formatDate } from '../../lib/utils';
+import { groupInvoiceItemsByMember, getAllInvoiceMemberNames } from '../../lib/invoiceHelpers';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
 import { Invoice, PaymentMethod } from '../../types';
 
@@ -58,9 +59,11 @@ function BillingContent() {
   // Filter invoices
   const filteredInvoices = invoices.filter(inv => {
     const itemsSummary = inv.items?.map(i => i.description).join(' ').toLowerCase() || '';
+    const memberNamesStr = getAllInvoiceMemberNames(inv).join(' ').toLowerCase();
     const matchesQuery = 
       inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
       inv.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      memberNamesStr.includes(searchQuery.toLowerCase()) ||
       (inv.customerPhone && inv.customerPhone.includes(searchQuery)) ||
       itemsSummary.includes(searchQuery.toLowerCase());
 
@@ -250,8 +253,8 @@ function BillingContent() {
             <thead>
               <tr className="border-b border-emerald-100 bg-emerald-50/40 text-slate-600 font-bold uppercase tracking-wider">
                 <th className="py-3.5 px-4">Invoice # & Date</th>
-                <th className="py-3.5 px-4">Customer / Guest</th>
-                <th className="py-3.5 px-4">Type & Items</th>
+                <th className="py-3.5 px-4">Customer / Members</th>
+                <th className="py-3.5 px-4">Items &amp; Member Breakdown</th>
                 <th className="py-3.5 px-4 text-center">Status</th>
                 <th className="py-3.5 px-4 text-right">Paid Amount</th>
                 <th className="py-3.5 px-4 text-right">Balance Due</th>
@@ -271,7 +274,8 @@ function BillingContent() {
                 sortedInvoices.map(inv => {
                   const isUnpaid = inv.paymentStatus !== 'Paid' || inv.balanceDue > 0;
                   const due = inv.balanceDue > 0 ? inv.balanceDue : (isUnpaid ? inv.total : 0);
-                  const itemsSummary = inv.items?.map(i => `${i.quantity}x ${i.description}`).join(', ') || 'Items';
+                  const { groups, isMultiMember, hasExplicitMemberTags, allMemberNames } = groupInvoiceItemsByMember(inv);
+                  const displayCustomerNames = allMemberNames.join(', ') || inv.customerName;
 
                   return (
                     <tr 
@@ -288,19 +292,41 @@ function BillingContent() {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <p className="font-bold text-slate-900">{inv.customerName}</p>
-                        <p className="text-[10px] text-slate-400 font-medium">{inv.customerPhone || 'Walk-in'}</p>
+                        <p className="font-bold text-slate-900">{displayCustomerNames}</p>
+                        <p className="text-[10px] text-slate-400 font-medium">
+                          {isMultiMember
+                            ? `${allMemberNames.length} Members on Bill`
+                            : (inv.customerPhone || 'Walk-in')}
+                        </p>
                       </td>
 
-                      <td className="py-3.5 px-4 max-w-xs">
-                        <div className="space-y-0.5">
-                          <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 inline-block">
-                            {inv.type === 'POS_ORDER' ? 'POS Add-On' : inv.type === 'PROGRAM_REGISTRATION' ? 'Registration' : 'Renewal'}
-                          </span>
-                          <p className="font-medium text-slate-700 truncate" title={itemsSummary}>
-                            {itemsSummary}
-                          </p>
-                        </div>
+                      <td className="py-3.5 px-4 max-w-sm">
+                        {isMultiMember || hasExplicitMemberTags ? (
+                          <div className="space-y-1">
+                            {groups.map((grp, gIdx) => (
+                              <div key={gIdx} className="text-[11px] leading-snug">
+                                <span className="font-black text-emerald-900">{grp.memberName}:</span>{' '}
+                                <span className="text-slate-700">
+                                  {grp.items
+                                    .map(i => `${i.quantity}x ${i.description} (${i.isQuota ? '₹0' : formatCurrency(i.total)})`)
+                                    .join(', ')}
+                                </span>
+                              </div>
+                            ))}
+                            <div className="text-[10px] font-black text-slate-900 pt-0.5 border-t border-slate-100">
+                              Total: {formatCurrency(inv.total)}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <p className="font-medium text-slate-700">
+                              {inv.items?.map(i => `${i.quantity}x ${i.description} (${formatCurrency(i.total)})`).join(', ') || 'Items'}
+                            </p>
+                            <p className="text-[10px] font-black text-slate-900">
+                              Total: {formatCurrency(inv.total)}
+                            </p>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 text-center">
@@ -393,7 +419,7 @@ function BillingContent() {
                 <span>Collect Balance Payment</span>
               </div>
               <h3 className="text-lg font-black text-white">
-                {settlingInvoice.customerName}
+                {getAllInvoiceMemberNames(settlingInvoice).join(', ') || settlingInvoice.customerName}
               </h3>
               <p className="text-xs text-brand-100/80 mt-0.5 font-mono">
                 {settlingInvoice.invoiceNumber} • {settlingInvoice.customerPhone || 'Walk-in'}

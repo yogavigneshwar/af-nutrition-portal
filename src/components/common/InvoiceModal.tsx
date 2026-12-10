@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Printer, CheckCircle, Sparkles, FileText, Receipt, ArrowLeft, Coffee } from 'lucide-react';
+import { Printer, CheckCircle, Sparkles, FileText, Receipt, Users } from 'lucide-react';
 import { Invoice } from '../../types';
 import { formatCurrency, formatDate, getLocalDateString, parseLocalDate } from '../../lib/utils';
-import { printInvoiceDocument } from '../../lib/printReceipt';
+import { printInvoiceDocument, MemberThermalStat } from '../../lib/printReceipt';
+import { groupInvoiceItemsByMember } from '../../lib/invoiceHelpers';
 import { Modal } from '../common/Modal';
 import { useApp } from '../../context/AppContext';
 
@@ -39,14 +40,18 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const discount = invoice.discount || 0;
   const grandTotal = Math.max(0, subtotal - discount);
 
-  // Look up customer details for shake quota statistics in thermal slip
+  const { groups, isMultiMember, hasExplicitMemberTags, allMemberNames } = groupInvoiceItemsByMember(invoice);
+  const displayMembersText = allMemberNames.join(', ') || invoice.customerName;
+  const useMemberSections = isMultiMember || hasExplicitMemberTags;
+
+  // Primary customer lookup for single-member stats
   const cust = customers.find(c => c.id === invoice.customerId || (invoice.customerPhone && c.phone === invoice.customerPhone));
   
   // Extract token number from invoiceNumber or orderId (e.g. INV-00005 -> 5)
   const tokenNumMatch = (invoice.invoiceNumber || '').match(/\d+/);
   const tokenNum = tokenNumMatch ? parseInt(tokenNumMatch[0], 10) % 1000 || 5 : 5;
 
-  // Member shake stats
+  // Member shake stats (Primary)
   const isMember = !!cust && cust.id !== 'WALK-IN';
   const memberConsumed = cust ? cust.consumedShakes : 1;
   const memberAllotted = cust ? cust.allottedShakes : 60;
@@ -56,6 +61,40 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const todayStr = invoice.date || getLocalDateString();
   const todayShakesCount = cust ? shakeLogs.filter(s => s.customerId === cust.id && s.date === todayStr).reduce((acc, s) => acc + s.shakeCount, 0) : 0;
   const dailyFreq = cust ? (cust.dailyShakeFrequency || 1) : 1;
+
+  // Build per-member stats list for multi-member bills
+  const memberStatsList: MemberThermalStat[] = (groups.length > 0 ? groups : [{ memberName: invoice.customerName, memberCustomerId: invoice.customerId }]).map(g => {
+    const matchedCust =
+      (g.memberCustomerId && customers.find(c => c.id === g.memberCustomerId)) ||
+      customers.find(c => c.fullName.trim().toLowerCase() === g.memberName.trim().toLowerCase()) ||
+      (!isMultiMember ? cust : undefined);
+
+    if (!matchedCust) {
+      return {
+        name: g.memberName,
+        isMember: false,
+        consumed: 1,
+        allotted: 1,
+        balance: 0,
+        todayCount: 1,
+        dailyFreq: 1,
+      };
+    }
+
+    const memberToday = shakeLogs
+      .filter(s => s.customerId === matchedCust.id && s.date === todayStr)
+      .reduce((acc, s) => acc + s.shakeCount, 0);
+
+    return {
+      name: matchedCust.fullName,
+      isMember: true,
+      consumed: matchedCust.consumedShakes,
+      allotted: matchedCust.allottedShakes,
+      balance: matchedCust.remainingShakes,
+      todayCount: memberToday,
+      dailyFreq: matchedCust.dailyShakeFrequency || 1,
+    };
+  });
 
   // Total shake count in this bill
   const totalShakesInInvoice = itemsList.reduce((acc, item) => {
@@ -85,15 +124,18 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       memberBalance,
       todayShakesCount,
       dailyFreq,
+      memberStatsList,
     });
   };
+
+  let runningRowNum = 0;
 
   return (
     <Modal 
       isOpen={isOpen} 
       onClose={onClose} 
       title="Official Billing & Counter Slip" 
-      subtitle={`Bill #${invoice.invoiceNumber} • ${invoice.customerName}`} 
+      subtitle={`Bill #${invoice.invoiceNumber} • ${displayMembersText}`} 
       maxWidth="2xl"
     >
       {/* Top Segmented Format Switcher */}
@@ -166,10 +208,21 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
           {/* Customer & Bill-To Info */}
           <div className="bg-emerald-50/50 rounded-2xl p-4 mb-6 border border-emerald-100 grid grid-cols-2 gap-4 text-xs">
             <div>
-              <p className="font-bold text-emerald-800 uppercase tracking-wider mb-1">Billed To</p>
-              <p className="font-bold text-slate-900 text-sm">{invoice.customerName}</p>
-              <p className="text-slate-600">Phone: {invoice.customerPhone}</p>
-              <p className="text-slate-500">Customer ID: {invoice.customerId}</p>
+              <p className="font-bold text-emerald-800 uppercase tracking-wider mb-1">
+                {isMultiMember ? `Billed To (${allMemberNames.length} Members)` : 'Billed To'}
+              </p>
+              <p className="font-bold text-slate-900 text-sm">{displayMembersText}</p>
+              {isMultiMember ? (
+                <p className="text-emerald-700 font-semibold mt-0.5 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Single Combined Multi-Member Bill</span>
+                </p>
+              ) : (
+                <>
+                  <p className="text-slate-600">Phone: {invoice.customerPhone}</p>
+                  <p className="text-slate-500">Customer ID: {invoice.customerId}</p>
+                </>
+              )}
             </div>
             <div className="text-right">
               <p className="font-bold text-emerald-800 uppercase tracking-wider mb-1">
@@ -179,7 +232,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <p className="font-black text-emerald-800">Joined On: {formatDate(invoice.date)}</p>
               )}
               <p className="font-bold text-slate-900">Mode: {invoice.paymentMethod}</p>
-              <p className="text-slate-600">Type: {invoice.type.replace('_', ' ')}</p>
               {invoice.orderId && <p className="text-slate-500">Order Ref: #{invoice.orderId}</p>}
             </div>
           </div>
@@ -205,55 +257,112 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             </div>
           )}
 
-          {/* Items Table */}
+          {/* Items Table (Grouped Per Member with Individual Rates) */}
           <table className="w-full text-left text-xs mb-6">
             <thead>
               <tr className="border-b border-slate-300 text-emerald-900 font-bold uppercase tracking-wider bg-emerald-50/30">
                 <th className="py-2.5 px-2">#</th>
                 <th className="py-2.5 px-2">Description / Item</th>
                 <th className="py-2.5 px-2 text-center">Qty</th>
-                <th className="py-2.5 px-2 text-right">Unit Price</th>
+                <th className="py-2.5 px-2 text-right">Unit Rate</th>
                 <th className="py-2.5 px-2 text-right">Amount</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {itemsList.map((item, index) => {
-                const isQuotaItem = item.unitPrice === 0 || item.total === 0;
+              {useMemberSections ? (
+                groups.map((group, gIdx) => (
+                  <React.Fragment key={`grp-${group.memberName}-${gIdx}`}>
+                    <tr className="bg-emerald-50/70 border-t border-b border-emerald-200">
+                      <td colSpan={5} className="py-2 px-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-emerald-950 text-xs flex items-center gap-1.5">
+                            <Users className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>{group.memberName}</span>
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                            {group.totalQty} item{group.totalQty === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
 
-                return (
-                  <tr key={index} className="text-slate-800">
-                    <td className="py-3 px-2 font-medium text-slate-400">{index + 1}</td>
-                    <td className="py-3 px-2 font-semibold text-slate-900">
-                      <span>{item.description}</span>
-                      {item.assignedPersonName && (
-                        <span className="text-[10px] text-slate-500 font-medium ml-1.5">
-                          (For {item.assignedPersonName})
-                        </span>
-                      )}
-                      {isQuotaItem && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold ml-1.5 border border-emerald-200">
-                          Included in Plan
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-2 text-center font-medium">{item.quantity}</td>
-                    <td className="py-3 px-2 text-right font-medium">
-                      {isQuotaItem ? (
-                        <span className="text-emerald-700 font-bold">₹0</span>
-                      ) : (
-                        formatCurrency(item.unitPrice)
-                      )}
-                    </td>
-                    <td className="py-3 px-2 text-right font-bold text-slate-900">
-                      {isQuotaItem ? (
-                        <span className="text-emerald-700 font-black">₹0</span>
-                      ) : (
-                        formatCurrency(item.total)
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+                    {group.items.map((item, idx) => {
+                      runningRowNum += 1;
+                      return (
+                        <tr key={`item-${gIdx}-${idx}`} className="text-slate-800">
+                          <td className="py-2.5 px-2 font-medium text-slate-400">{runningRowNum}</td>
+                          <td className="py-2.5 px-2 font-semibold text-slate-900">
+                            <span>{item.description}</span>
+                            {item.isQuota && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold ml-1.5 border border-emerald-200">
+                                Included in Plan
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-center font-medium">{item.quantity}</td>
+                          <td className="py-2.5 px-2 text-right font-medium">
+                            {item.isQuota ? (
+                              <span className="text-emerald-700 font-bold">₹0</span>
+                            ) : (
+                              formatCurrency(item.unitPrice)
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-bold text-slate-900">
+                            {item.isQuota ? (
+                              <span className="text-emerald-700 font-black">₹0</span>
+                            ) : (
+                              formatCurrency(item.total)
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {isMultiMember && (
+                      <tr className="bg-slate-50/90 border-b border-slate-200">
+                        <td colSpan={4} className="py-2 px-2 text-right text-[11px] font-bold text-slate-600">
+                          {group.memberName} Total:
+                        </td>
+                        <td className="py-2 px-2 text-right font-black text-emerald-900">
+                          {formatCurrency(group.memberSubtotal)}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))
+              ) : (
+                itemsList.map((item, index) => {
+                  const isQuotaItem = item.unitPrice === 0 || item.total === 0;
+                  return (
+                    <tr key={index} className="text-slate-800">
+                      <td className="py-3 px-2 font-medium text-slate-400">{index + 1}</td>
+                      <td className="py-3 px-2 font-semibold text-slate-900">
+                        <span>{item.description}</span>
+                        {isQuotaItem && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold ml-1.5 border border-emerald-200">
+                            Included in Plan
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-2 text-center font-medium">{item.quantity}</td>
+                      <td className="py-3 px-2 text-right font-medium">
+                        {isQuotaItem ? (
+                          <span className="text-emerald-700 font-bold">₹0</span>
+                        ) : (
+                          formatCurrency(item.unitPrice)
+                        )}
+                      </td>
+                      <td className="py-3 px-2 text-right font-bold text-slate-900">
+                        {isQuotaItem ? (
+                          <span className="text-emerald-700 font-black">₹0</span>
+                        ) : (
+                          formatCurrency(item.total)
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
 
@@ -271,7 +380,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 </div>
               )}
               <div className="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-300 pt-2">
-                <span>Grand Total:</span>
+                <span>Overall Total Amount:</span>
                 <span className="text-brand-700 text-base font-black">{formatCurrency(grandTotal)}</span>
               </div>
               <div className="flex justify-between text-slate-600 pt-1">
@@ -326,19 +435,19 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 SHAKE COUNTER TOKEN
               </h2>
               
-              {/* Token Number: #5 */}
+              {/* Token Number */}
               <div className="my-2">
                 <span className="font-mono font-black text-6xl tracking-tight text-black inline-block">
                   #{tokenNum}
                 </span>
               </div>
 
-              {/* Timestamp & Customer */}
+              {/* Timestamp & Members */}
               <p className="font-mono text-xs font-bold text-slate-800">
                 {dateFormatted}, {timeFormatted}
               </p>
-              <p className="font-mono text-sm font-black text-black mt-1 uppercase">
-                Customer: {invoice.customerName}
+              <p className="font-mono text-xs font-black text-black mt-1 uppercase leading-snug">
+                {isMultiMember ? 'Members' : 'Customer'}: {displayMembersText}
               </p>
             </div>
 
@@ -350,30 +459,57 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               <p className="font-mono font-black text-sm text-black">
                 {totalShakesInInvoice} shake(s) for token #{tokenNum}
               </p>
-              <p className="font-mono text-xs mt-1 text-black font-bold">
-                {isMember 
-                  ? `Taken ${memberConsumed}/${memberAllotted} | Balance ${memberBalance} | Today ${todayShakesCount}/${dailyFreq}`
-                  : `Walk-in Guest | Taken 1/1 | Balance 0 | Today 1/1`}
-              </p>
+              {memberStatsList.length > 1 ? (
+                <div className="space-y-0.5 mt-1">
+                  {memberStatsList.map((m, idx) => (
+                    <p key={idx} className="font-mono text-[11px] text-black font-bold">
+                      {m.isMember
+                        ? `${m.name}: Bal ${m.balance} (${m.consumed}/${m.allotted}) | Today ${m.todayCount}/${m.dailyFreq}`
+                        : `${m.name}: Walk-in Guest`}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-mono text-xs mt-1 text-black font-bold">
+                  {isMember 
+                    ? `Taken ${memberConsumed}/${memberAllotted} | Balance ${memberBalance} | Today ${todayShakesCount}/${dailyFreq}`
+                    : `Walk-in Guest | Taken 1/1 | Balance 0 | Today 1/1`}
+                </p>
+              )}
             </div>
 
             {/* Dashed Divider */}
             <div className="border-t-2 border-dashed border-black my-3"></div>
 
-            {/* Line Items */}
-            <div className="space-y-2.5 my-3 text-left">
-              {itemsList.map((item, idx) => (
-                <div key={idx} className="text-black">
-                  <p className="font-mono font-black text-sm leading-snug">
-                    {item.quantity}x {item.description}
-                  </p>
-                  <p className="font-mono text-xs text-slate-800 font-semibold">
-                    Type: {item.assignedPersonName ? `For ${item.assignedPersonName}` : 'Shake Counter / Cooling'}
-                  </p>
-                  {item.total > 0 && (
-                    <p className="font-mono text-xs text-right font-bold">
-                      {formatCurrency(item.total)}
+            {/* Line Items Grouped by Member (No Product Type Line, Individual Rates Shown) */}
+            <div className="space-y-3 my-3 text-left">
+              {groups.map((group, gIdx) => (
+                <div key={`th-grp-${gIdx}`} className={gIdx > 0 ? 'pt-2 border-t border-dashed border-slate-500' : ''}>
+                  {useMemberSections && (
+                    <p className="font-mono font-black text-xs uppercase bg-slate-200 px-1.5 py-0.5 mb-1.5 border-l-4 border-black text-black">
+                      {group.memberName}
                     </p>
+                  )}
+                  <div className="space-y-1.5">
+                    {group.items.map((item, idx) => (
+                      <div key={idx} className="text-black">
+                        <div className="flex items-start justify-between gap-2 font-mono font-black text-xs leading-snug">
+                          <span>{item.quantity}x {item.description}</span>
+                          <span className="shrink-0">{item.isQuota ? '₹0' : formatCurrency(item.total)}</span>
+                        </div>
+                        {!item.isQuota && item.quantity > 1 && (
+                          <p className="font-mono text-[10px] text-slate-700 pl-2 font-semibold">
+                            {formatCurrency(item.unitPrice)} each
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {isMultiMember && (
+                    <div className="flex justify-between font-mono text-[11px] font-black border-t border-dotted border-black mt-1.5 pt-1 text-black">
+                      <span>{group.memberName} Total:</span>
+                      <span>{formatCurrency(group.memberSubtotal)}</span>
+                    </div>
                   )}
                 </div>
               ))}
@@ -382,26 +518,43 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             {/* Dashed Divider */}
             <div className="border-t-2 border-dashed border-black my-3"></div>
 
-            {/* Totals on Thermal Slip if chargeable */}
-            {invoice.total > 0 && (
-              <div className="text-xs font-mono space-y-1 mb-3 pt-1 text-right">
-                <div className="flex justify-between">
-                  <span>Total Amount:</span>
-                  <span className="font-black">{formatCurrency(invoice.total)}</span>
-                </div>
+            {/* Overall Totals on Thermal Slip */}
+            <div className="text-xs font-mono space-y-1 mb-3 pt-1">
+              {discount > 0 && (
+                <>
+                  <div className="flex justify-between">
+                    <span>Subtotal:</span>
+                    <span>{formatCurrency(subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Discount:</span>
+                    <span>-{formatCurrency(discount)}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between text-sm font-black text-black">
+                <span>OVERALL TOTAL:</span>
+                <span>{formatCurrency(grandTotal)}</span>
+              </div>
+              {grandTotal > 0 ? (
                 <div className="flex justify-between">
                   <span>Paid ({invoice.paymentMethod}):</span>
-                  <span className="font-bold">{formatCurrency(invoice.amountPaid !== undefined ? invoice.amountPaid : invoice.total)}</span>
+                  <span className="font-bold">{formatCurrency(invoice.amountPaid !== undefined ? invoice.amountPaid : grandTotal)}</span>
                 </div>
-                {invoice.balanceDue > 0 && (
-                  <div className="flex justify-between font-black text-black">
-                    <span>Balance Due:</span>
-                    <span>{formatCurrency(invoice.balanceDue)}</span>
-                  </div>
-                )}
-                <div className="border-t border-dashed border-black my-1"></div>
-              </div>
-            )}
+              ) : (
+                <div className="flex justify-between">
+                  <span>Status:</span>
+                  <span className="font-bold">{invoice.paymentStatus}</span>
+                </div>
+              )}
+              {invoice.balanceDue > 0 && (
+                <div className="flex justify-between font-black text-black">
+                  <span>Balance Due:</span>
+                  <span>{formatCurrency(invoice.balanceDue)}</span>
+                </div>
+              )}
+              <div className="border-t border-dashed border-black my-1"></div>
+            </div>
 
             {/* Footer Token Reference */}
             <div className="text-center pt-1">

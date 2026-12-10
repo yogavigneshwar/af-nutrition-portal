@@ -28,7 +28,7 @@ export const KitchenKanban: React.FC = () => {
     } else {
       const fallbackInv = {
         id: 'INV-' + order.id,
-        invoiceNumber: 'INV-' + order.tokenNumber,
+        invoiceNumber: order.invoiceNumber || ('INV-' + order.tokenNumber),
         orderId: order.id,
         customerId: order.customerId,
         customerName: order.customerName,
@@ -39,6 +39,8 @@ export const KitchenKanban: React.FC = () => {
           quantity: i.quantity,
           unitPrice: i.price,
           total: i.subtotal,
+          assignedPersonName: i.assignedPersonName,
+          memberCustomerId: i.memberCustomerId,
         })),
         subtotal: order.subtotal,
         tax: order.tax,
@@ -89,11 +91,17 @@ export const KitchenKanban: React.FC = () => {
       {/* Item List */}
       <div className="space-y-1.5 bg-emerald-50/40 p-2.5 rounded-xl border border-emerald-100 text-xs">
         {order.items.map((item, idx) => (
-          <div key={idx} className="flex items-start justify-between">
+          <div key={idx} className="flex items-start justify-between gap-2">
             <span className="font-semibold text-slate-800">
-              <span className="text-brand-700 font-bold">{item.quantity}x</span> {item.productName}
+              <span className="text-brand-700 font-bold">{item.quantity}x</span>{' '}
+              {item.assignedPersonName && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold mr-1">
+                  {item.assignedPersonName}
+                </span>
+              )}
+              {item.productName}
             </span>
-            <span className="text-slate-500 font-medium">{formatCurrency(item.subtotal)}</span>
+            <span className="text-slate-500 font-medium shrink-0">{formatCurrency(item.subtotal)}</span>
           </div>
         ))}
       </div>

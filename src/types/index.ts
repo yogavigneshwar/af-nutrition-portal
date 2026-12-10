@@ -180,11 +180,14 @@ export interface OrderItem {
   subtotal: number;
   notes?: string;
   assignedPersonName?: string;
+  memberCustomerId?: string;
 }
 
 export interface Order {
   id: string; // e.g. ORD-2026-1001
   tokenNumber: number; // e.g. 101
+  invoiceId?: string;
+  invoiceNumber?: string;
   customerId: string;
   customerName: string;
   customerPhone?: string;
@@ -249,6 +252,7 @@ export interface Invoice {
     unitPrice: number;
     total: number;
     assignedPersonName?: string;
+    memberCustomerId?: string;
   }[];
   subtotal: number;
   tax: number;
