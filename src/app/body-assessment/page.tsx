@@ -6,12 +6,14 @@ import Link from 'next/link';
 import {
   Activity, Scale, Ruler, Calculator, CheckCircle2,
   Printer, Search, ArrowRight, HeartPulse, Target, Flame,
-  Calendar, TrendingDown, TrendingUp, ClipboardList, Edit3, Trash2, X
+  Calendar, TrendingDown, TrendingUp, ClipboardList, Edit3, Trash2, X,
+  ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { calculateBmi, formatDate, getLocalDateString } from '../../lib/utils';
-import { BmiRecord, Invoice } from '../../types';
+import { BmiRecord, Invoice, Customer } from '../../types';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
+import { SearchableCustomerSelect } from '../../components/common/SearchableCustomerSelect';
 
 function getSuggestedBmr(weightKg: number, heightCm: number, age: number, gender: string): number | null {
   if (!weightKg || !heightCm || !age) return null;
@@ -115,9 +117,22 @@ function BodyAssessmentContent() {
   const [healthConditionNotes, setHealthConditionNotes] = useState<string>('');
 
   const [historySearch, setHistorySearch] = useState('');
+  const [targetSearch, setTargetSearch] = useState('');
   const [weeklyCustomerFilter, setWeeklyCustomerFilter] = useState<string>('All');
   const [recordViewMode, setRecordViewMode] = useState<'weekly' | 'all'>('weekly');
+  const [targetPage, setTargetPage] = useState(1);
+  const [weeklyPage, setWeeklyPage] = useState(1);
+  const [allPage, setAllPage] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTargetPage(1);
+  }, [targetSearch, historySearch, weeklyCustomerFilter]);
+
+  useEffect(() => {
+    setWeeklyPage(1);
+    setAllPage(1);
+  }, [historySearch, weeklyCustomerFilter, recordViewMode]);
 
   // Registration Enrollment Bill Modal
   const [billInvoice, setBillInvoice] = useState<Invoice | null>(null);
@@ -390,6 +405,7 @@ function BodyAssessmentContent() {
 
   // Targeted Weight & Fat List (hide when both Weight & Fat match target or duplicate same Weight & Fat)
   const targetedGoalsList = useMemo(() => {
+    const q = targetSearch.toLowerCase().trim();
     const seenPairs = new Set<string>();
     return filteredRecords.filter(rec => {
       const t = computeTargetMetrics(rec);
@@ -397,9 +413,25 @@ function BodyAssessmentContent() {
       const dedupKey = `${rec.customerId}|${rec.weightKg}|${rec.bodyFatPercent ?? 'na'}`;
       if (seenPairs.has(dedupKey)) return false;
       seenPairs.add(dedupKey);
-      return true;
+      if (!q) return true;
+      return (
+        rec.customerName.toLowerCase().includes(q) ||
+        rec.customerPhone.includes(q) ||
+        rec.customerId.toLowerCase().includes(q)
+      );
     });
-  }, [filteredRecords]);
+  }, [filteredRecords, targetSearch]);
+
+  const TARGET_PAGE_SIZE = 15;
+  const WEEKLY_PAGE_SIZE = 10;
+  const ALL_PAGE_SIZE = 15;
+
+  const targetTotalPages = Math.max(1, Math.ceil(targetedGoalsList.length / TARGET_PAGE_SIZE));
+  const safeTargetPage = Math.min(targetPage, targetTotalPages);
+  const paginatedTargetedGoals = useMemo(() => {
+    const start = (safeTargetPage - 1) * TARGET_PAGE_SIZE;
+    return targetedGoalsList.slice(start, start + TARGET_PAGE_SIZE);
+  }, [targetedGoalsList, safeTargetPage]);
 
   // Customer-wise Weekly Results Grouping (chronological oldest -> newest for weekly results progression)
   const weeklyGroupedByCustomer = useMemo(() => {
@@ -424,6 +456,20 @@ function BodyAssessmentContent() {
     });
   }, [filteredRecords]);
 
+  const weeklyTotalPages = Math.max(1, Math.ceil(weeklyGroupedByCustomer.length / WEEKLY_PAGE_SIZE));
+  const safeWeeklyPage = Math.min(weeklyPage, weeklyTotalPages);
+  const paginatedWeeklyCustomers = useMemo(() => {
+    const start = (safeWeeklyPage - 1) * WEEKLY_PAGE_SIZE;
+    return weeklyGroupedByCustomer.slice(start, start + WEEKLY_PAGE_SIZE);
+  }, [weeklyGroupedByCustomer, safeWeeklyPage]);
+
+  const allTotalPages = Math.max(1, Math.ceil(filteredRecords.length / ALL_PAGE_SIZE));
+  const safeAllPage = Math.min(allPage, allTotalPages);
+  const paginatedAllRecords = useMemo(() => {
+    const start = (safeAllPage - 1) * ALL_PAGE_SIZE;
+    return filteredRecords.slice(start, start + ALL_PAGE_SIZE);
+  }, [filteredRecords, safeAllPage]);
+
   // Lookup map of customer baseline (1st assessment) for table delta badges
   const customerBaselineMap = useMemo(() => {
     const map: Record<string, BmiRecord> = {};
@@ -436,11 +482,21 @@ function BodyAssessmentContent() {
     return map;
   }, [bmiRecords]);
 
-  const customersWithAssessments = useMemo(() => {
-    const map = new Map<string, string>();
-    bmiRecords.forEach(r => map.set(r.customerId, r.customerName));
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [bmiRecords]);
+  const customersWithAssessmentsList = useMemo(() => {
+    const existingIds = new Set(customers.map(c => c.id));
+    const assessmentIds = new Set(bmiRecords.map(r => r.customerId));
+    const list = customers.filter(c => assessmentIds.has(c.id));
+    bmiRecords.forEach(r => {
+      if (!existingIds.has(r.customerId) && !list.some(item => item.id === r.customerId)) {
+        list.push({
+          id: r.customerId,
+          fullName: r.customerName,
+          phone: r.customerPhone,
+        } as Customer);
+      }
+    });
+    return list;
+  }, [customers, bmiRecords]);
 
   const handleCloseBillModal = () => {
     setShowBillModal(false);
@@ -514,25 +570,19 @@ function BodyAssessmentContent() {
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Select Customer *
               </label>
-              <select
+              <SearchableCustomerSelect
+                customers={customers}
                 value={selectedCustomerId}
-                onChange={(e) => {
-                  setSelectedCustomerId(e.target.value);
+                onChange={(customerId) => {
+                  setSelectedCustomerId(customerId);
                   setHeightCmInput('');
                   setTargetWeightInput('');
                   setTargetFatInput('');
                   setHealthConditionNotes('');
                 }}
+                placeholder="-- Search Registered Member (Name, Phone, ID) --"
                 required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/30 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              >
-                <option value="">-- Select Registered Member --</option>
-                {customers.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullName} ({c.phone}) • {c.id}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div>
@@ -967,6 +1017,25 @@ function BodyAssessmentContent() {
               Members with active Weight or Fat targets. Entries where current &amp; target values are identical are automatically omitted.
             </p>
           </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={targetSearch}
+              onChange={(e) => setTargetSearch(e.target.value)}
+              placeholder="Search target list..."
+              className="pl-8 pr-7 py-2 rounded-xl text-xs bg-white border border-gold-200 focus:border-brand-500 outline-none w-52 font-medium text-slate-800"
+            />
+            {targetSearch && (
+              <button
+                type="button"
+                onClick={() => setTargetSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -983,7 +1052,7 @@ function BodyAssessmentContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {targetedGoalsList.length === 0 ? (
+              {paginatedTargetedGoals.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     <Flame className="w-8 h-8 mx-auto text-amber-200 mb-1.5" />
@@ -994,7 +1063,7 @@ function BodyAssessmentContent() {
                   </td>
                 </tr>
               ) : (
-                targetedGoalsList.map(rec => {
+                paginatedTargetedGoals.map(rec => {
                   const t = computeTargetMetrics(rec);
                   return (
                     <tr key={`target-${rec.id}`} className="hover:bg-amber-50/20 transition-colors">
@@ -1059,6 +1128,36 @@ function BodyAssessmentContent() {
             </tbody>
           </table>
         </div>
+        {targetedGoalsList.length > TARGET_PAGE_SIZE && (
+          <div className="px-5 py-3 bg-amber-50/40 border-t border-gold-200/60 flex items-center justify-between text-xs">
+            <span className="text-slate-600 font-semibold">
+              Showing {(safeTargetPage - 1) * TARGET_PAGE_SIZE + 1}–{Math.min(safeTargetPage * TARGET_PAGE_SIZE, targetedGoalsList.length)} of {targetedGoalsList.length}
+            </span>
+            <div className="flex items-center space-x-1.5">
+              <button
+                type="button"
+                disabled={safeTargetPage <= 1}
+                onClick={() => setTargetPage(p => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded-lg border border-gold-200 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Prev</span>
+              </button>
+              <span className="px-2 font-black text-slate-800">
+                Page {safeTargetPage} / {targetTotalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safeTargetPage >= targetTotalPages}
+                onClick={() => setTargetPage(p => Math.min(targetTotalPages, p + 1))}
+                className="px-2.5 py-1 rounded-lg border border-gold-200 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* SECTION B: BODY ASSESSMENT COMPLETE RECORDS & WEEKLY RESULTS */}
@@ -1104,17 +1203,15 @@ function BodyAssessmentContent() {
               </button>
             </div>
 
-            {/* Customer Filter */}
-            <select
-              value={weeklyCustomerFilter}
-              onChange={(e) => setWeeklyCustomerFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 outline-none"
-            >
-              <option value="All">All Customers</option>
-              {customersWithAssessments.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
+            {/* Searchable Customer Filter */}
+            <div className="w-64">
+              <SearchableCustomerSelect
+                customers={customersWithAssessmentsList}
+                value={weeklyCustomerFilter === 'All' ? '' : weeklyCustomerFilter}
+                onChange={(id) => setWeeklyCustomerFilter(id || 'All')}
+                placeholder="Filter by Member (All)..."
+              />
+            </div>
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1122,9 +1219,18 @@ function BodyAssessmentContent() {
                 type="text"
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
-                placeholder="Search member or condition..."
-                className="pl-8 pr-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand-500 outline-none w-48"
+                placeholder="Search name, phone, ID or condition..."
+                className="pl-8 pr-7 py-2.5 rounded-xl text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand-500 outline-none w-60 font-medium text-slate-800"
               />
+              {historySearch && (
+                <button
+                  type="button"
+                  onClick={() => setHistorySearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1132,16 +1238,16 @@ function BodyAssessmentContent() {
         {/* WEEKLY RESULTS VIEW (Grouped Customer-by-Customer Week Timeline) */}
         {recordViewMode === 'weekly' ? (
           <div className="p-5 space-y-5">
-            {weeklyGroupedByCustomer.length === 0 ? (
+            {paginatedWeeklyCustomers.length === 0 ? (
               <div className="py-12 text-center text-slate-400">
                 <Scale className="w-9 h-9 mx-auto text-emerald-200 mb-2" />
-                <p className="font-bold text-slate-600">No Body Assessments recorded yet</p>
+                <p className="font-bold text-slate-600">No Body Assessments match your search</p>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Save the first assessment above; subsequent weekly dates will show side-by-side weekly results here.
+                  Save the first assessment above or clear search filters to view all members.
                 </p>
               </div>
             ) : (
-              weeklyGroupedByCustomer.map(group => {
+              paginatedWeeklyCustomers.map(group => {
                 const baseline = group.records[0];
                 const latest = group.records[group.records.length - 1];
                 const overallWeightDelta = formatDelta(latest.weightKg, baseline.weightKg, ' kg');
@@ -1347,9 +1453,41 @@ function BodyAssessmentContent() {
                 );
               })
             )}
+
+            {weeklyGroupedByCustomer.length > WEEKLY_PAGE_SIZE && (
+              <div className="pt-2 flex items-center justify-between text-xs border-t border-emerald-100">
+                <span className="text-slate-600 font-semibold">
+                  Showing {(safeWeeklyPage - 1) * WEEKLY_PAGE_SIZE + 1}–{Math.min(safeWeeklyPage * WEEKLY_PAGE_SIZE, weeklyGroupedByCustomer.length)} of {weeklyGroupedByCustomer.length} members
+                </span>
+                <div className="flex items-center space-x-1.5">
+                  <button
+                    type="button"
+                    disabled={safeWeeklyPage <= 1}
+                    onClick={() => setWeeklyPage(p => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="px-2 font-black text-slate-800">
+                    Page {safeWeeklyPage} / {weeklyTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeWeeklyPage >= weeklyTotalPages}
+                    onClick={() => setWeeklyPage(p => Math.min(weeklyTotalPages, p + 1))}
+                    className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           /* ALL ENTRIES TABLE VIEW */
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -1365,7 +1503,7 @@ function BodyAssessmentContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRecords.length === 0 ? (
+                {paginatedAllRecords.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-12 text-center text-slate-400">
                       <Scale className="w-9 h-9 mx-auto text-emerald-200 mb-2" />
@@ -1374,7 +1512,7 @@ function BodyAssessmentContent() {
                     </td>
                   </tr>
                 ) : (
-                  filteredRecords.map(rec => {
+                  paginatedAllRecords.map(rec => {
                     const st = getCategoryStyle(rec.category);
                     const t = computeTargetMetrics(rec);
                     const base = customerBaselineMap[rec.customerId];
@@ -1485,6 +1623,37 @@ function BodyAssessmentContent() {
               </tbody>
             </table>
           </div>
+          {filteredRecords.length > ALL_PAGE_SIZE && (
+            <div className="px-5 py-3 bg-emerald-50/40 border-t border-emerald-100 flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-semibold">
+                Showing {(safeAllPage - 1) * ALL_PAGE_SIZE + 1}–{Math.min(safeAllPage * ALL_PAGE_SIZE, filteredRecords.length)} of {filteredRecords.length} entries
+              </span>
+              <div className="flex items-center space-x-1.5">
+                <button
+                  type="button"
+                  disabled={safeAllPage <= 1}
+                  onClick={() => setAllPage(p => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Prev</span>
+                </button>
+                <span className="px-2 font-black text-slate-800">
+                  Page {safeAllPage} / {allTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeAllPage >= allTotalPages}
+                  onClick={() => setAllPage(p => Math.min(allTotalPages, p + 1))}
+                  className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-white text-slate-700 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+          </>
         )}
       </div>
 

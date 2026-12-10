@@ -10,6 +10,7 @@ import { useApp } from '../../context/AppContext';
 import { Customer, Invoice, CartItem, BillPerson } from '../../types';
 import { formatCurrency } from '../../lib/utils';
 import { InvoiceModal } from '../common/InvoiceModal';
+import { SearchableCustomerSelect } from '../common/SearchableCustomerSelect';
 
 interface CartDrawerProps {
   billPersons: BillPerson[];
@@ -292,10 +293,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                 {activePerson.isMember ? (
                   <div>
-                    <select
+                    <SearchableCustomerSelect
+                      customers={customers}
                       value={activePerson.customerId || ''}
-                      onChange={(e) => {
-                        const cust = customers.find(c => c.id === e.target.value);
+                      onChange={(customerId) => {
+                        const cust = customers.find(c => c.id === customerId);
                         if (cust) {
                           handleUpdatePerson(activePerson.id, {
                             name: cust.fullName,
@@ -312,15 +314,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           });
                         }
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-xl border border-emerald-200 text-xs font-semibold text-slate-900 bg-white"
-                    >
-                      <option value="">-- Choose Member Profile --</option>
-                      {customers.map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.fullName} ({c.phone}) - {c.remainingShakes} shakes left
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="-- Search Member (Name, Phone, ID) --"
+                      showShakeBalance
+                    />
                     {activePerson.customerId ? (
                       <div className="flex items-center justify-between text-[10px] text-emerald-800 font-bold mt-1 px-1">
                         <span>✓ Standard Shakes: ₹0 (Plan Quota)</span>

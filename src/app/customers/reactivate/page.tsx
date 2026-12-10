@@ -10,6 +10,7 @@ import { useApp } from '../../../context/AppContext';
 import { ProgramDuration } from '../../../types';
 import { calculateProgramDays, calculateTotalPlanCost, formatCurrency, formatDate } from '../../../lib/utils';
 import { InvoiceModal } from '../../../components/common/InvoiceModal';
+import { SearchableCustomerSelect } from '../../../components/common/SearchableCustomerSelect';
 
 function ReactivateContent() {
   const router = useRouter();
@@ -86,11 +87,12 @@ function ReactivateContent() {
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
             Select Existing Member *
           </label>
-          <select
+          <SearchableCustomerSelect
+            customers={customers}
             value={selectedCustomerId}
-            onChange={(e) => {
-              setSelectedCustomerId(e.target.value);
-              const c = customers.find(item => item.id === e.target.value);
+            onChange={(customerId) => {
+              setSelectedCustomerId(customerId);
+              const c = customers.find(item => item.id === customerId);
               if (c) {
                 const days = calculateProgramDays(duration, customDays);
                 const cost = calculateTotalPlanCost(days, 150);
@@ -98,16 +100,10 @@ function ReactivateContent() {
                 setAmountPaid(cost);
               }
             }}
-            className="w-full px-4 py-3 rounded-2xl border border-emerald-200/80 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-brand-500"
+            placeholder="-- Search Member Profile (Name, Phone, ID) --"
             required
-          >
-            <option value="">-- Choose Member Profile --</option>
-            {customers.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.fullName} ({c.phone}) • {c.id} • {c.remainingShakes} shakes left [{c.status}]
-              </option>
-            ))}
-          </select>
+            showShakeBalance
+          />
         </div>
 
         {/* Existing Member Profile Card */}
