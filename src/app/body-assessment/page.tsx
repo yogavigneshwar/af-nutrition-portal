@@ -6,7 +6,7 @@ import Link from 'next/link';
 import {
   Activity, Scale, Ruler, Calculator, CheckCircle2,
   Printer, Search, ArrowRight, HeartPulse, Target, Flame,
-  Calendar, TrendingDown, TrendingUp, ClipboardList
+  Calendar, TrendingDown, TrendingUp, ClipboardList, Edit3, Trash2, X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { calculateBmi, formatDate, getLocalDateString } from '../../lib/utils';
@@ -69,10 +69,28 @@ function BodyAssessmentContent() {
   const paramCustomerId = searchParams.get('customer') || '';
   const paramBillId = searchParams.get('bill') || '';
 
-  const { customers, invoices, bmiRecords, addBmiRecord } = useApp();
+  const { customers, invoices, bmiRecords, addBmiRecord, updateBmiRecord, deleteBmiRecord } = useApp();
 
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(paramCustomerId);
   const [checkDate, setCheckDate] = useState<string>(getLocalDateString());
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Edit Assessment Modal State
+  const [editingRecord, setEditingRecord] = useState<BmiRecord | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editHeightCm, setEditHeightCm] = useState('');
+  const [editWeightKg, setEditWeightKg] = useState('');
+  const [editBodyAge, setEditBodyAge] = useState('');
+  const [editFat, setEditFat] = useState('');
+  const [editVFat, setEditVFat] = useState('');
+  const [editBmr, setEditBmr] = useState('');
+  const [editBmiOverride, setEditBmiOverride] = useState('');
+  const [editChest, setEditChest] = useState('');
+  const [editWaist, setEditWaist] = useState('');
+  const [editHip, setEditHip] = useState('');
+  const [editTargetWeight, setEditTargetWeight] = useState('');
+  const [editTargetFat, setEditTargetFat] = useState('');
+  const [editNotes, setEditNotes] = useState('');
 
   // Body Composition & Metabolic Details
   const [heightMode, setHeightMode] = useState<'cm' | 'ft'>('cm');
@@ -241,6 +259,7 @@ function BodyAssessmentContent() {
 
   const handleSaveAssessment = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!selectedCustomerId) {
       alert('Please select a customer first.');
       return;
@@ -254,38 +273,103 @@ function BodyAssessmentContent() {
       return;
     }
 
-    const saved = addBmiRecord({
-      customerId: selectedCustomerId,
-      bodyAge: bodyAgeInput ? parseInt(bodyAgeInput, 10) : undefined,
-      heightCm: effectiveHeightCm,
-      weightKg: effectiveWeightKg,
-      bmiOverride: bmiManualInput ? parseFloat(bmiManualInput) : undefined,
-      bmr: bmrInput ? parseFloat(bmrInput) : (suggestedBmr || undefined),
-      targetWeightKg: effectiveTargetWeight,
-      targetFatPercent: effectiveTargetFat,
-      bodyFatPercent: effectiveBodyFat,
-      visceralFat: visceralFatInput ? parseFloat(visceralFatInput) : undefined,
-      chestCm: chestCmInput ? parseFloat(chestCmInput) : undefined,
-      waistCm: waistCmInput ? parseFloat(waistCmInput) : undefined,
-      hipCm: hipCmInput ? parseFloat(hipCmInput) : undefined,
-      notes: healthConditionNotes.trim() || undefined,
-      date: checkDate,
+    setIsSaving(true);
+    try {
+      const saved = addBmiRecord({
+        customerId: selectedCustomerId,
+        bodyAge: bodyAgeInput ? parseInt(bodyAgeInput, 10) : undefined,
+        heightCm: effectiveHeightCm,
+        weightKg: effectiveWeightKg,
+        bmiOverride: bmiManualInput ? parseFloat(bmiManualInput) : undefined,
+        bmr: bmrInput ? parseFloat(bmrInput) : (suggestedBmr || undefined),
+        targetWeightKg: effectiveTargetWeight,
+        targetFatPercent: effectiveTargetFat,
+        bodyFatPercent: effectiveBodyFat,
+        visceralFat: visceralFatInput ? parseFloat(visceralFatInput) : undefined,
+        chestCm: chestCmInput ? parseFloat(chestCmInput) : undefined,
+        waistCm: waistCmInput ? parseFloat(waistCmInput) : undefined,
+        hipCm: hipCmInput ? parseFloat(hipCmInput) : undefined,
+        notes: healthConditionNotes.trim() || undefined,
+        date: checkDate,
+      });
+
+      if (saved) {
+        setToastMessage(
+          `Body Assessment (${formatDate(saved.date)}) saved for ${saved.customerName}!`
+        );
+        setTimeout(() => setToastMessage(null), 5000);
+        setWeightKgInput('');
+        setBodyAgeInput('');
+        setBodyFatInput('');
+        setVisceralFatInput('');
+        setBmrInput('');
+        setBmiManualInput('');
+        setChestCmInput('');
+        setWaistCmInput('');
+        setHipCmInput('');
+      }
+    } finally {
+      setTimeout(() => setIsSaving(false), 1200);
+    }
+  };
+
+  const handleOpenEdit = (rec: BmiRecord) => {
+    setEditingRecord(rec);
+    setEditDate(rec.date || getLocalDateString());
+    setEditHeightCm(String(rec.heightCm || ''));
+    setEditWeightKg(String(rec.weightKg || ''));
+    setEditBodyAge(rec.bodyAge !== undefined ? String(rec.bodyAge) : '');
+    setEditFat(rec.bodyFatPercent !== undefined ? String(rec.bodyFatPercent) : '');
+    setEditVFat(rec.visceralFat !== undefined ? String(rec.visceralFat) : '');
+    setEditBmr(rec.bmr !== undefined ? String(rec.bmr) : '');
+    setEditBmiOverride(rec.bmi ? String(rec.bmi) : '');
+    setEditChest(rec.chestCm !== undefined ? String(rec.chestCm) : '');
+    setEditWaist(rec.waistCm !== undefined ? String(rec.waistCm) : '');
+    setEditHip(rec.hipCm !== undefined ? String(rec.hipCm) : '');
+    setEditTargetWeight(rec.targetWeightKg !== undefined ? String(rec.targetWeightKg) : '');
+    setEditTargetFat(rec.targetFatPercent !== undefined ? String(rec.targetFatPercent) : '');
+    setEditNotes(rec.notes || '');
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRecord) return;
+    const h = parseFloat(editHeightCm) || 0;
+    const w = parseFloat(editWeightKg) || 0;
+    if (h <= 0 || w <= 0) {
+      alert('Please enter valid Height and Weight values.');
+      return;
+    }
+
+    const updated = updateBmiRecord(editingRecord.id, {
+      date: editDate || editingRecord.date,
+      heightCm: h,
+      weightKg: w,
+      bodyAge: editBodyAge !== '' ? parseInt(editBodyAge, 10) : undefined,
+      bodyFatPercent: editFat !== '' ? parseFloat(editFat) : undefined,
+      visceralFat: editVFat !== '' ? parseFloat(editVFat) : undefined,
+      bmr: editBmr !== '' ? parseFloat(editBmr) : undefined,
+      bmiOverride: editBmiOverride !== '' ? parseFloat(editBmiOverride) : undefined,
+      chestCm: editChest !== '' ? parseFloat(editChest) : undefined,
+      waistCm: editWaist !== '' ? parseFloat(editWaist) : undefined,
+      hipCm: editHip !== '' ? parseFloat(editHip) : undefined,
+      targetWeightKg: editTargetWeight !== '' ? parseFloat(editTargetWeight) : undefined,
+      targetFatPercent: editTargetFat !== '' ? parseFloat(editTargetFat) : undefined,
+      notes: editNotes.trim() || undefined,
     });
 
-    if (saved) {
-      setToastMessage(
-        `Body Assessment (${formatDate(saved.date)}) saved for ${saved.customerName}!`
-      );
-      setTimeout(() => setToastMessage(null), 5000);
-      setWeightKgInput('');
-      setBodyAgeInput('');
-      setBodyFatInput('');
-      setVisceralFatInput('');
-      setBmrInput('');
-      setBmiManualInput('');
-      setChestCmInput('');
-      setWaistCmInput('');
-      setHipCmInput('');
+    if (updated) {
+      setToastMessage(`Updated assessment (${formatDate(updated.date)}) for ${updated.customerName}!`);
+      setTimeout(() => setToastMessage(null), 4000);
+    }
+    setEditingRecord(null);
+  };
+
+  const handleDeleteRecord = (rec: BmiRecord) => {
+    if (window.confirm(`Delete body assessment record for "${rec.customerName}" on ${formatDate(rec.date)} (${rec.weightKg} kg)?`)) {
+      deleteBmiRecord(rec.id);
+      setToastMessage(`Deleted record for ${rec.customerName} (${formatDate(rec.date)}).`);
+      setTimeout(() => setToastMessage(null), 4000);
     }
   };
 
@@ -774,10 +858,13 @@ function BodyAssessmentContent() {
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
-              className="px-6 py-3 rounded-2xl bg-gradient-to-r from-brand-600 to-emerald-700 hover:from-brand-500 hover:to-emerald-600 text-white font-black text-xs shadow-lg shadow-brand-600/20 flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
+              disabled={isSaving}
+              className={`px-6 py-3 rounded-2xl bg-gradient-to-r from-brand-600 to-emerald-700 hover:from-brand-500 hover:to-emerald-600 text-white font-black text-xs shadow-lg shadow-brand-600/20 flex items-center gap-2 transition-all active:scale-95 ${
+                isSaving ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+              }`}
             >
               <CheckCircle2 className="w-4 h-4 text-gold-300" />
-              <span>Save Body Assessment</span>
+              <span>{isSaving ? 'Saving...' : 'Save Body Assessment'}</span>
             </button>
           </div>
         </form>
@@ -892,12 +979,13 @@ function BodyAssessmentContent() {
                 <th className="py-3.5 px-4">Targeted Weight</th>
                 <th className="py-3.5 px-4">Current → Target Fat</th>
                 <th className="py-3.5 px-4">Targeted Fat</th>
+                <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {targetedGoalsList.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
                     <Flame className="w-8 h-8 mx-auto text-amber-200 mb-1.5" />
                     <p className="font-bold text-slate-600">No differing Targeted Weight or Fat entries</p>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -943,6 +1031,26 @@ function BodyAssessmentContent() {
                         ) : (
                           <span className="text-slate-400 font-medium">—</span>
                         )}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(rec)}
+                            className="p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer transition-colors"
+                            title="Edit assessment"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRecord(rec)}
+                            className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer transition-colors"
+                            title="Delete assessment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1109,6 +1217,7 @@ function BodyAssessmentContent() {
                             <th className="py-2.5 px-3">BMI</th>
                             <th className="py-2.5 px-3">Chest / Waist / Hip</th>
                             <th className="py-2.5 px-3">Weekly Result vs 1st</th>
+                            <th className="py-2.5 px-3 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -1207,6 +1316,27 @@ function BodyAssessmentContent() {
                                     </div>
                                   )}
                                 </td>
+
+                                <td className="py-3 px-3 text-right">
+                                  <div className="inline-flex items-center space-x-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEdit(rec)}
+                                      className="p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer transition-colors"
+                                      title="Edit this week's assessment"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteRecord(rec)}
+                                      className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer transition-colors"
+                                      title="Delete this duplicate/erroneous entry"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
                               </tr>
                             );
                           })}
@@ -1231,12 +1361,13 @@ function BodyAssessmentContent() {
                   <th className="py-3.5 px-4">BMI Status</th>
                   <th className="py-3.5 px-4">Chest / Waist / Hip</th>
                   <th className="py-3.5 px-4">Health Condition &amp; Targets</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-400">
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
                       <Scale className="w-9 h-9 mx-auto text-emerald-200 mb-2" />
                       <p className="font-bold text-slate-600">No Body Assessments recorded yet</p>
                       <p className="text-xs text-slate-400 mt-0.5">Save an assessment above to start tracking weekly results.</p>
@@ -1326,6 +1457,27 @@ function BodyAssessmentContent() {
                             </div>
                           )}
                         </td>
+
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="inline-flex items-center space-x-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(rec)}
+                              className="p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer transition-colors"
+                              title="Edit assessment"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRecord(rec)}
+                              className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer transition-colors"
+                              title="Delete assessment"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     );
                   })
@@ -1335,6 +1487,195 @@ function BodyAssessmentContent() {
           </div>
         )}
       </div>
+
+      {/* Edit Body Assessment Modal */}
+      {editingRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-emerald-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="bg-gradient-to-r from-[#031d15] to-[#063326] p-5 text-white flex items-center justify-between border-b border-emerald-800">
+              <div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-gold-500/20 text-gold-300 border border-gold-400/40">
+                  Edit Body Assessment
+                </span>
+                <h3 className="text-base font-black text-white mt-1">
+                  {editingRecord.customerName} ({editingRecord.customerPhone})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRecord(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Assessment Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Height (cm) *</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    required
+                    value={editHeightCm}
+                    onChange={(e) => setEditHeightCm(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Weight (kg) *</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    required
+                    value={editWeightKg}
+                    onChange={(e) => setEditWeightKg(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 font-black text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Fat (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editFat}
+                    onChange={(e) => setEditFat(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">V.Fat</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={editVFat}
+                    onChange={(e) => setEditVFat(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">BMR (kcal)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={editBmr}
+                    onChange={(e) => setEditBmr(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Body Age</label>
+                  <input
+                    type="number"
+                    value={editBodyAge}
+                    onChange={(e) => setEditBodyAge(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">BMI</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editBmiOverride}
+                    onChange={(e) => setEditBmiOverride(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-emerald-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Chest (cm)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editChest}
+                    onChange={(e) => setEditChest(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Waist (cm)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editWaist}
+                    onChange={(e) => setEditWaist(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Hip (cm)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editHip}
+                    onChange={(e) => setEditHip(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Targeted Weight (kg)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editTargetWeight}
+                    onChange={(e) => setEditTargetWeight(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gold-300 font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Targeted Fat (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editTargetFat}
+                    onChange={(e) => setEditTargetFat(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gold-300 font-bold text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Health condition before using the products
+                </label>
+                <textarea
+                  rows={2}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-emerald-200 text-xs text-slate-900 resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingRecord(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-emerald-700 hover:from-brand-500 hover:to-emerald-600 text-white font-black shadow-md cursor-pointer"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Registration Enrollment Bill Modal */}
       <InvoiceModal

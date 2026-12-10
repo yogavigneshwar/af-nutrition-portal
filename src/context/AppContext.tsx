@@ -79,6 +79,8 @@ interface AppContextType {
     notes?: string;
     date?: string;
   }) => BmiRecord | null;
+  updateBmiRecord: (recordId: string, updates: Partial<BmiRecord> & { bmiOverride?: number }) => BmiRecord | null;
+  deleteBmiRecord: (recordId: string) => void;
 
   // POS & Cart Actions
   addToCart: (product: Product, quantity?: number, notes?: string, assignedPersonName?: string, isMember?: boolean, memberCustomerId?: string) => void;
@@ -580,6 +582,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const now = new Date();
     const recordDate = record.date || getLocalDateString(now);
 
+    // Prevent accidental rapid duplicate submissions
+    const recentDup = bmiRecords.find(r => {
+      const timeDiff = now.getTime() - new Date(r.createdAt || now).getTime();
+      return (
+        r.customerId === cust.id &&
+        r.date === recordDate &&
+        r.weightKg === record.weightKg &&
+        (r.bodyFatPercent ?? null) === (record.bodyFatPercent ?? null) &&
+        timeDiff < 15000
+      );
+    });
+    if (recentDup) {
+      return recentDup;
+    }
+
     const newRecord: BmiRecord = {
       id: `BMI-${Date.now()}`,
       customerId: cust.id,
@@ -648,6 +665,103 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     ));
 
     return newRecord;
+  };
+
+  const updateBmiRecord = (
+    recordId: string,
+    updates: Partial<BmiRecord> & { bmiOverride?: number }
+  ): BmiRecord | null => {
+    const existing = bmiRecords.find(r => r.id === recordId);
+    if (!existing) return null;
+
+    const nextHeight = updates.heightCm !== undefined ? updates.heightCm : existing.heightCm;
+    const nextWeight = updates.weightKg !== undefined ? updates.weightKg : existing.weightKg;
+    const { bmi: calcBmi, category: calcCategory, idealWeightRange } = calculateBmi(nextHeight, nextWeight);
+
+    const finalBmi =
+      updates.bmiOverride && updates.bmiOverride > 0
+        ? updates.bmiOverride
+        : updates.bmi && updates.bmi > 0
+        ? updates.bmi
+        : calcBmi;
+
+    const finalCategory: BmiRecord['category'] =
+      finalBmi < 18.5
+        ? 'Underweight'
+        : finalBmi < 25
+        ? 'Normal Weight'
+        : finalBmi < 30
+        ? 'Overweight'
+        : calcCategory;
+
+    const { bmiOverride: _ignored, ...cleanUpdates } = updates;
+    const updatedRecord: BmiRecord = {
+      ...existing,
+      ...cleanUpdates,
+      heightCm: nextHeight,
+      weightKg: nextWeight,
+      bmi: finalBmi,
+      category: finalCategory,
+      idealWeightRange,
+    };
+
+    const nextList = bmiRecords.map(r => (r.id === recordId ? updatedRecord : r));
+    setBmiRecords(nextList);
+
+    const custRecords = nextList
+      .filter(r => r.customerId === existing.customerId)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const newest = custRecords[0];
+    if (newest) {
+      setCustomers(prev =>
+        prev.map(c =>
+          c.id === existing.customerId
+            ? {
+                ...c,
+                heightCm: newest.heightCm,
+                weightKg: newest.weightKg,
+                bmi: newest.bmi,
+                bodyAge: newest.bodyAge,
+                bmr: newest.bmr,
+                bodyFatPercent: newest.bodyFatPercent,
+                visceralFat: newest.visceralFat,
+                chestCm: newest.chestCm,
+                waistCm: newest.waistCm,
+                hipCm: newest.hipCm,
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        )
+      );
+    }
+
+    return updatedRecord;
+  };
+
+  const deleteBmiRecord = (recordId: string) => {
+    const target = bmiRecords.find(r => r.id === recordId);
+    const nextList = bmiRecords.filter(r => r.id !== recordId);
+    setBmiRecords(nextList);
+
+    if (target) {
+      const custRecords = nextList
+        .filter(r => r.customerId === target.customerId)
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      const newest = custRecords[0];
+      setCustomers(prev =>
+        prev.map(c =>
+          c.id === target.customerId
+            ? {
+                ...c,
+                heightCm: newest?.heightCm,
+                weightKg: newest?.weightKg,
+                bmi: newest?.bmi,
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        )
+      );
+    }
   };
 
   const getCustomerById = (id: string) => customers.find(c => c.id === id);
@@ -1286,6 +1400,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         promoteCustomerToAssociate,
         getCustomerById,
         addBmiRecord,
+        updateBmiRecord,
+        deleteBmiRecord,
         addToCart,
         removeFromCart,
         updateCartQuantity,
