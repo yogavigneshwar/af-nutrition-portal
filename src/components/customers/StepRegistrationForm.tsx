@@ -155,8 +155,8 @@ export const StepRegistrationForm: React.FC = () => {
         }
       );
 
-      // Direct redirect to BMI Checking with the newly created customer & enrollment bill
-      router.push(`/bmi-checking?customer=${encodeURIComponent(newCust.id)}&bill=${encodeURIComponent(createdInvId)}`);
+      // Direct redirect to Body Assessment with the newly created customer & enrollment bill
+      router.push(`/body-assessment?customer=${encodeURIComponent(newCust.id)}&bill=${encodeURIComponent(createdInvId)}`);
     } catch (err) {
       console.error('Registration failed:', err);
     } finally {

@@ -50,15 +50,32 @@ interface AppContextType {
   promoteCustomerToAssociate: (customerId: string, notes?: string) => Customer | undefined;
   getCustomerById: (id: string) => Customer | undefined;
 
-  // BMI Actions
+  // Body Assessment / BMI Actions
   addBmiRecord: (record: {
     customerId: string;
+    dateOfJoining?: string;
+    gender?: 'Male' | 'Female' | 'Other';
+    age?: number;
+    occupation?: string;
+    spouseName?: string;
+    spouseDob?: string;
+    spouseOccupation?: string;
+    noOfKids?: number;
+    kidsDob?: string;
+    anniversaryDate?: string;
+    bodyAge?: number;
     heightCm: number;
     weightKg: number;
+    idealWeightKg?: number;
+    bmiOverride?: number;
+    bmr?: number;
     targetWeightKg?: number;
+    targetFatPercent?: number;
     bodyFatPercent?: number;
     visceralFat?: number;
+    chestCm?: number;
     waistCm?: number;
+    hipCm?: number;
     notes?: string;
     date?: string;
   }) => BmiRecord | null;
@@ -520,19 +537,46 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const addBmiRecord = (record: {
     customerId: string;
+    dateOfJoining?: string;
+    gender?: 'Male' | 'Female' | 'Other';
+    age?: number;
+    occupation?: string;
+    spouseName?: string;
+    spouseDob?: string;
+    spouseOccupation?: string;
+    noOfKids?: number;
+    kidsDob?: string;
+    anniversaryDate?: string;
+    bodyAge?: number;
     heightCm: number;
     weightKg: number;
+    idealWeightKg?: number;
+    bmiOverride?: number;
+    bmr?: number;
     targetWeightKg?: number;
+    targetFatPercent?: number;
     bodyFatPercent?: number;
     visceralFat?: number;
+    chestCm?: number;
     waistCm?: number;
+    hipCm?: number;
     notes?: string;
     date?: string;
   }): BmiRecord | null => {
     const cust = customers.find(c => c.id === record.customerId);
     if (!cust) return null;
 
-    const { bmi, category, idealWeightRange } = calculateBmi(record.heightCm, record.weightKg);
+    const { bmi: calcBmi, category: calcCategory, idealWeightRange } = calculateBmi(record.heightCm, record.weightKg);
+    const finalBmi = record.bmiOverride && record.bmiOverride > 0 ? record.bmiOverride : calcBmi;
+    const finalCategory =
+      finalBmi < 18.5
+        ? 'Underweight'
+        : finalBmi < 25
+        ? 'Normal Weight'
+        : finalBmi < 30
+        ? 'Overweight'
+        : calcCategory;
+
     const now = new Date();
     const recordDate = record.date || getLocalDateString(now);
 
@@ -541,18 +585,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       customerId: cust.id,
       customerName: cust.fullName,
       customerPhone: cust.phone,
-      gender: cust.gender,
-      age: cust.age,
+      dateOfJoining: record.dateOfJoining || cust.startDate,
+      gender: record.gender || cust.gender,
+      age: record.age !== undefined ? record.age : cust.age,
+      occupation: record.occupation !== undefined ? record.occupation : cust.occupation,
+      spouseName: record.spouseName,
+      spouseDob: record.spouseDob,
+      spouseOccupation: record.spouseOccupation,
+      noOfKids: record.noOfKids,
+      kidsDob: record.kidsDob,
+      anniversaryDate: record.anniversaryDate,
       date: recordDate,
+      bodyAge: record.bodyAge,
       heightCm: record.heightCm,
       weightKg: record.weightKg,
-      bmi,
-      category,
+      idealWeightKg: record.idealWeightKg,
+      bmi: finalBmi,
+      bmr: record.bmr,
+      category: finalCategory,
       idealWeightRange,
       targetWeightKg: record.targetWeightKg,
+      targetFatPercent: record.targetFatPercent,
       bodyFatPercent: record.bodyFatPercent,
       visceralFat: record.visceralFat,
+      chestCm: record.chestCm,
       waistCm: record.waistCm,
+      hipCm: record.hipCm,
       notes: record.notes,
       recordedBy: currentUser.name,
       createdAt: now.toISOString(),
@@ -563,9 +621,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       c.id === cust.id
         ? {
             ...c,
+            gender: record.gender || c.gender,
+            age: record.age !== undefined && record.age > 0 ? record.age : c.age,
+            occupation: record.occupation !== undefined ? record.occupation : c.occupation,
+            startDate: record.dateOfJoining || c.startDate,
             heightCm: record.heightCm,
             weightKg: record.weightKg,
-            bmi,
+            idealWeightKg: record.idealWeightKg ?? c.idealWeightKg,
+            bodyAge: record.bodyAge ?? c.bodyAge,
+            bmr: record.bmr ?? c.bmr,
+            bodyFatPercent: record.bodyFatPercent ?? c.bodyFatPercent,
+            visceralFat: record.visceralFat ?? c.visceralFat,
+            chestCm: record.chestCm ?? c.chestCm,
+            waistCm: record.waistCm ?? c.waistCm,
+            hipCm: record.hipCm ?? c.hipCm,
+            spouseName: record.spouseName !== undefined ? record.spouseName : c.spouseName,
+            spouseDob: record.spouseDob !== undefined ? record.spouseDob : c.spouseDob,
+            spouseOccupation: record.spouseOccupation !== undefined ? record.spouseOccupation : c.spouseOccupation,
+            noOfKids: record.noOfKids !== undefined ? record.noOfKids : c.noOfKids,
+            kidsDob: record.kidsDob !== undefined ? record.kidsDob : c.kidsDob,
+            anniversaryDate: record.anniversaryDate !== undefined ? record.anniversaryDate : c.anniversaryDate,
+            bmi: finalBmi,
             updatedAt: now.toISOString(),
           }
         : c
