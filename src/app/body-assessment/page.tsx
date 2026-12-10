@@ -5,30 +5,22 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   Activity, Scale, Ruler, Calculator, CheckCircle2,
-  Printer, Search, ArrowRight, HeartPulse, Users, Target, Flame
+  Printer, Search, ArrowRight, HeartPulse, Target, Flame,
+  Calendar, TrendingDown, TrendingUp, ClipboardList
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { calculateBmi, formatDate, getLocalDateString } from '../../lib/utils';
 import { BmiRecord, Invoice } from '../../types';
 import { InvoiceModal } from '../../components/common/InvoiceModal';
 
-function getSuggestedIdealWeight(heightCm: number, gender: string): number | null {
-  if (!heightCm || heightCm <= 0) return null;
-  const heightM = heightCm / 100;
-  // Standard mid-BMI ~ 22 for Female, 22.5 for Male
-  const factor = gender === 'Male' ? 22.5 : 22;
-  return Math.round(factor * heightM * heightM * 10) / 10;
-}
-
 function getSuggestedBmr(weightKg: number, heightCm: number, age: number, gender: string): number | null {
   if (!weightKg || !heightCm || !age) return null;
-  // Mifflin-St Jeor equation
   const base = 10 * weightKg + 6.25 * heightCm - 5 * age;
   return Math.round(gender === 'Male' ? base + 5 : base - 161);
 }
 
 function computeTargetMetrics(rec: BmiRecord) {
-  const effectiveTargetWeight = rec.targetWeightKg ?? rec.idealWeightKg;
+  const effectiveTargetWeight = rec.targetWeightKg;
   const hasWeightGoal =
     effectiveTargetWeight !== undefined &&
     effectiveTargetWeight > 0 &&
@@ -60,6 +52,17 @@ function computeTargetMetrics(rec: BmiRecord) {
   };
 }
 
+function formatDelta(current?: number, baseline?: number, unit = '') {
+  if (current === undefined || baseline === undefined) return null;
+  const diff = Math.round((current - baseline) * 10) / 10;
+  if (Math.abs(diff) < 0.05) return null;
+  return {
+    diff,
+    text: `${diff > 0 ? '+' : ''}${diff}${unit}`,
+    improved: diff < 0,
+  };
+}
+
 function BodyAssessmentContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -71,25 +74,12 @@ function BodyAssessmentContent() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(paramCustomerId);
   const [checkDate, setCheckDate] = useState<string>(getLocalDateString());
 
-  // Personal, Joining & Family Details (from card)
-  const [dateOfJoining, setDateOfJoining] = useState<string>('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
-  const [ageInput, setAgeInput] = useState<string>('');
-  const [occupation, setOccupation] = useState<string>('');
-  const [spouseName, setSpouseName] = useState<string>('');
-  const [spouseDob, setSpouseDob] = useState<string>('');
-  const [spouseOccupation, setSpouseOccupation] = useState<string>('');
-  const [noOfKids, setNoOfKids] = useState<string>('');
-  const [kidsDob, setKidsDob] = useState<string>('');
-  const [anniversaryDate, setAnniversaryDate] = useState<string>('');
-
-  // Body Composition & Metabolic Details (from card)
+  // Body Composition & Metabolic Details
   const [heightMode, setHeightMode] = useState<'cm' | 'ft'>('cm');
   const [heightCmInput, setHeightCmInput] = useState<string>('');
   const [heightFeet, setHeightFeet] = useState<string>('');
   const [heightInches, setHeightInches] = useState<string>('');
   const [weightKgInput, setWeightKgInput] = useState<string>('');
-  const [idealWeightInput, setIdealWeightInput] = useState<string>('');
   const [bodyAgeInput, setBodyAgeInput] = useState<string>('');
   const [bodyFatInput, setBodyFatInput] = useState<string>('');
   const [visceralFatInput, setVisceralFatInput] = useState<string>('');
@@ -104,9 +94,11 @@ function BodyAssessmentContent() {
   // Target Weight & Target Fat
   const [targetWeightInput, setTargetWeightInput] = useState<string>('');
   const [targetFatInput, setTargetFatInput] = useState<string>('');
-  const [assessmentNotes, setAssessmentNotes] = useState<string>('');
+  const [healthConditionNotes, setHealthConditionNotes] = useState<string>('');
 
   const [historySearch, setHistorySearch] = useState('');
+  const [weeklyCustomerFilter, setWeeklyCustomerFilter] = useState<string>('All');
+  const [recordViewMode, setRecordViewMode] = useState<'weekly' | 'all'>('weekly');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Registration Enrollment Bill Modal
@@ -140,27 +132,38 @@ function BodyAssessmentContent() {
     [customers, selectedCustomerId]
   );
 
+  // Previous records for selected customer (oldest -> newest)
+  const selectedCustomerHistory = useMemo(() => {
+    if (!selectedCustomerId) return [];
+    return [...bmiRecords]
+      .filter(r => r.customerId === selectedCustomerId)
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  }, [bmiRecords, selectedCustomerId]);
+
+  const firstBaseline = selectedCustomerHistory[0] || null;
+  const latestPrevious = selectedCustomerHistory[selectedCustomerHistory.length - 1] || null;
+
   const selectedCustomerLatestBill = useMemo(() => {
     if (!selectedCustomer) return null;
     return invoices.find(inv => inv.customerId === selectedCustomer.id) || null;
   }, [selectedCustomer, invoices]);
 
-  // Populate profile & family fields when customer changes
+  // Pre-fill persistent height, health condition & targets when selecting customer
   useEffect(() => {
     if (!selectedCustomer) return;
-    setDateOfJoining(selectedCustomer.startDate || getLocalDateString());
-    setGender(selectedCustomer.gender || 'Female');
-    setAgeInput(selectedCustomer.age ? String(selectedCustomer.age) : '');
-    setOccupation(selectedCustomer.occupation || '');
-    setSpouseName(selectedCustomer.spouseName || '');
-    setSpouseDob(selectedCustomer.spouseDob || '');
-    setSpouseOccupation(selectedCustomer.spouseOccupation || '');
-    setNoOfKids(selectedCustomer.noOfKids !== undefined ? String(selectedCustomer.noOfKids) : '');
-    setKidsDob(selectedCustomer.kidsDob || '');
-    setAnniversaryDate(selectedCustomer.anniversaryDate || '');
-    if (selectedCustomer.heightCm) setHeightCmInput(String(selectedCustomer.heightCm));
-    if (selectedCustomer.idealWeightKg) setIdealWeightInput(String(selectedCustomer.idealWeightKg));
-  }, [selectedCustomer]);
+    if (selectedCustomer.heightCm) {
+      setHeightCmInput(String(selectedCustomer.heightCm));
+    }
+    if (firstBaseline?.notes && !healthConditionNotes) {
+      setHealthConditionNotes(firstBaseline.notes);
+    }
+    if (latestPrevious?.targetWeightKg && !targetWeightInput) {
+      setTargetWeightInput(String(latestPrevious.targetWeightKg));
+    }
+    if (latestPrevious?.targetFatPercent && !targetFatInput) {
+      setTargetFatInput(String(latestPrevious.targetFatPercent));
+    }
+  }, [selectedCustomerId]);
 
   const effectiveHeightCm = useMemo(() => {
     if (heightMode === 'cm') {
@@ -173,7 +176,8 @@ function BodyAssessmentContent() {
   }, [heightMode, heightCmInput, heightFeet, heightInches]);
 
   const effectiveWeightKg = parseFloat(weightKgInput) || 0;
-  const effectiveAge = parseInt(ageInput, 10) || (selectedCustomer?.age || 0);
+  const custAge = selectedCustomer?.age || 30;
+  const custGender = selectedCustomer?.gender || 'Female';
 
   const liveBmiCalc = useMemo(
     () => calculateBmi(effectiveHeightCm, effectiveWeightKg),
@@ -194,22 +198,15 @@ function BodyAssessmentContent() {
     return 'Obese';
   }, [effectiveBmi]);
 
-  const suggestedIdealWeight = useMemo(
-    () => getSuggestedIdealWeight(effectiveHeightCm, gender),
-    [effectiveHeightCm, gender]
-  );
-
   const suggestedBmr = useMemo(
-    () => getSuggestedBmr(effectiveWeightKg, effectiveHeightCm, effectiveAge, gender),
-    [effectiveWeightKg, effectiveHeightCm, effectiveAge, gender]
+    () => getSuggestedBmr(effectiveWeightKg, effectiveHeightCm, custAge, custGender),
+    [effectiveWeightKg, effectiveHeightCm, custAge, custGender]
   );
 
-  const effectiveIdealWeight = idealWeightInput ? parseFloat(idealWeightInput) : undefined;
-  const effectiveTargetWeight = targetWeightInput ? parseFloat(targetWeightInput) : effectiveIdealWeight;
+  const effectiveTargetWeight = targetWeightInput ? parseFloat(targetWeightInput) : undefined;
   const effectiveBodyFat = bodyFatInput ? parseFloat(bodyFatInput) : undefined;
   const effectiveTargetFat = targetFatInput ? parseFloat(targetFatInput) : undefined;
 
-  // Live Target Checks (for right-side card)
   const liveHasWeightDiff =
     effectiveWeightKg > 0 &&
     effectiveTargetWeight !== undefined &&
@@ -248,6 +245,10 @@ function BodyAssessmentContent() {
       alert('Please select a customer first.');
       return;
     }
+    if (!checkDate) {
+      alert('Please enter the Assessment Date.');
+      return;
+    }
     if (effectiveHeightCm <= 0 || effectiveWeightKg <= 0) {
       alert('Please enter valid Height and Weight values.');
       return;
@@ -255,20 +256,9 @@ function BodyAssessmentContent() {
 
     const saved = addBmiRecord({
       customerId: selectedCustomerId,
-      dateOfJoining: dateOfJoining || undefined,
-      gender,
-      age: ageInput ? parseInt(ageInput, 10) : undefined,
-      occupation: occupation.trim() || undefined,
-      spouseName: spouseName.trim() || undefined,
-      spouseDob: spouseDob || undefined,
-      spouseOccupation: spouseOccupation.trim() || undefined,
-      noOfKids: noOfKids !== '' ? parseInt(noOfKids, 10) : undefined,
-      kidsDob: kidsDob.trim() || undefined,
-      anniversaryDate: anniversaryDate || undefined,
       bodyAge: bodyAgeInput ? parseInt(bodyAgeInput, 10) : undefined,
       heightCm: effectiveHeightCm,
       weightKg: effectiveWeightKg,
-      idealWeightKg: effectiveIdealWeight,
       bmiOverride: bmiManualInput ? parseFloat(bmiManualInput) : undefined,
       bmr: bmrInput ? parseFloat(bmrInput) : (suggestedBmr || undefined),
       targetWeightKg: effectiveTargetWeight,
@@ -278,14 +268,15 @@ function BodyAssessmentContent() {
       chestCm: chestCmInput ? parseFloat(chestCmInput) : undefined,
       waistCm: waistCmInput ? parseFloat(waistCmInput) : undefined,
       hipCm: hipCmInput ? parseFloat(hipCmInput) : undefined,
-      notes: assessmentNotes.trim() || undefined,
+      notes: healthConditionNotes.trim() || undefined,
       date: checkDate,
     });
 
     if (saved) {
-      setToastMessage(`Body Assessment saved for ${saved.customerName} (BMI: ${saved.bmi})`);
+      setToastMessage(
+        `Body Assessment (${formatDate(saved.date)}) saved for ${saved.customerName}!`
+      );
       setTimeout(() => setToastMessage(null), 5000);
-      // Clear current numeric measurement entries while keeping personal/height
       setWeightKgInput('');
       setBodyAgeInput('');
       setBodyFatInput('');
@@ -295,9 +286,6 @@ function BodyAssessmentContent() {
       setChestCmInput('');
       setWaistCmInput('');
       setHipCmInput('');
-      setTargetWeightInput('');
-      setTargetFatInput('');
-      setAssessmentNotes('');
     }
   };
 
@@ -305,32 +293,70 @@ function BodyAssessmentContent() {
   const filteredRecords = useMemo(() => {
     const q = historySearch.toLowerCase().trim();
     return bmiRecords.filter(r => {
+      if (weeklyCustomerFilter !== 'All' && r.customerId !== weeklyCustomerFilter) return false;
       if (!q) return true;
       return (
         r.customerName.toLowerCase().includes(q) ||
         r.customerPhone.includes(q) ||
         r.customerId.toLowerCase().includes(q) ||
-        r.category.toLowerCase().includes(q)
+        (r.notes || '').toLowerCase().includes(q)
       );
     });
-  }, [bmiRecords, historySearch]);
+  }, [bmiRecords, historySearch, weeklyCustomerFilter]);
 
-  // Targeted Weight & Fat Goals List:
-  // Rule: Include ONLY when Weight & Target Weight differ OR Fat & Target Fat differ.
-  // If BOTH are the same (or identical Weight & Fat as previous entry for same customer), DO NOT include in the list!
+  // Targeted Weight & Fat List (hide when both Weight & Fat match target or duplicate same Weight & Fat)
   const targetedGoalsList = useMemo(() => {
     const seenPairs = new Set<string>();
     return filteredRecords.filter(rec => {
       const t = computeTargetMetrics(rec);
       if (t.bothSameOrNone) return false;
-
-      // Also prevent listing duplicate consecutive/identical Weight & Fat for the same customer
       const dedupKey = `${rec.customerId}|${rec.weightKg}|${rec.bodyFatPercent ?? 'na'}`;
       if (seenPairs.has(dedupKey)) return false;
       seenPairs.add(dedupKey);
       return true;
     });
   }, [filteredRecords]);
+
+  // Customer-wise Weekly Results Grouping (chronological oldest -> newest for weekly results progression)
+  const weeklyGroupedByCustomer = useMemo(() => {
+    const groups: Record<string, { customerName: string; customerPhone: string; customerId: string; records: BmiRecord[] }> = {};
+    filteredRecords.forEach(rec => {
+      if (!groups[rec.customerId]) {
+        groups[rec.customerId] = {
+          customerId: rec.customerId,
+          customerName: rec.customerName,
+          customerPhone: rec.customerPhone,
+          records: [],
+        };
+      }
+      groups[rec.customerId].records.push(rec);
+    });
+
+    return Object.values(groups).map(g => {
+      const sorted = [...g.records].sort(
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+      );
+      return { ...g, records: sorted };
+    });
+  }, [filteredRecords]);
+
+  // Lookup map of customer baseline (1st assessment) for table delta badges
+  const customerBaselineMap = useMemo(() => {
+    const map: Record<string, BmiRecord> = {};
+    bmiRecords.forEach(rec => {
+      const existing = map[rec.customerId];
+      if (!existing || new Date(rec.date).getTime() < new Date(existing.date).getTime()) {
+        map[rec.customerId] = rec;
+      }
+    });
+    return map;
+  }, [bmiRecords]);
+
+  const customersWithAssessments = useMemo(() => {
+    const map = new Map<string, string>();
+    bmiRecords.forEach(r => map.set(r.customerId, r.customerName));
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [bmiRecords]);
 
   const handleCloseBillModal = () => {
     setShowBillModal(false);
@@ -355,17 +381,17 @@ function BodyAssessmentContent() {
           <div>
             <div className="flex items-center space-x-2.5 mb-1.5">
               <span className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-gold-500/20 text-gold-400 border border-gold-400/30 flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-gold-400" /> Customer Service Record
+                <Activity className="w-3.5 h-3.5 text-gold-400" /> Weekly Body Assessment
               </span>
               <span className="text-xs font-bold text-emerald-300 bg-emerald-900/60 px-3 py-1 rounded-full border border-emerald-700/50">
-                Body Composition • Measurements • Family Profile
+                1st Baseline • Weekly Check-ins • Results Tracker
               </span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white">
-              Body Assessment & Transformation Card
+              Body Assessment &amp; Weekly Results
             </h1>
             <p className="text-xs md:text-sm text-emerald-200/80 mt-1 max-w-2xl font-medium">
-              Complete member body assessment sheet including Fat %, V.Fat, BMR, BMI, Body Age, Ideal Weight, Chest/Waist/Hip, and family details.
+              Enter customer body metrics on manual assessment dates and track week-over-week fat, weight, BMI, BMR, and inch-loss progress.
             </p>
           </div>
 
@@ -396,9 +422,9 @@ function BodyAssessmentContent() {
 
       {/* Main Assessment Form + Live Readout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Full 21-Field Customer Service Card Form (8 cols) */}
+        {/* Left: Body Assessment Form (8 cols) */}
         <form onSubmit={handleSaveAssessment} className="lg:col-span-8 bg-white rounded-3xl p-6 border border-emerald-100/90 shadow-sm space-y-6">
-          {/* Customer & Date Picker */}
+          {/* Customer & Manual Date Picker */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-4 border-b border-emerald-100">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -409,7 +435,9 @@ function BodyAssessmentContent() {
                 onChange={(e) => {
                   setSelectedCustomerId(e.target.value);
                   setHeightCmInput('');
-                  setIdealWeightInput('');
+                  setTargetWeightInput('');
+                  setTargetFatInput('');
+                  setHealthConditionNotes('');
                 }}
                 required
                 className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/30 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
@@ -424,24 +452,52 @@ function BodyAssessmentContent() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Assessment Date *
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-gold-600" />
+                <span>Assessment Date (Manual) *</span>
               </label>
               <input
                 type="date"
                 value={checkDate}
                 onChange={(e) => setCheckDate(e.target.value)}
                 required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-white text-xs font-semibold text-slate-900"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gold-300 bg-amber-50/30 text-xs font-black text-slate-900"
               />
             </div>
           </div>
 
-          {/* SECTION 1: Body Composition & Metabolic Metrics (Card Left & Middle) */}
+          {/* 1st Baseline Snapshot Strip if customer already has assessments */}
+          {selectedCustomer && firstBaseline && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-emerald-950 uppercase tracking-wider text-[11px]">
+                  Week {selectedCustomerHistory.length + 1} Check-In • 1st Baseline ({formatDate(firstBaseline.date)})
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  {selectedCustomerHistory.length} Previous Entry{selectedCustomerHistory.length > 1 ? 's' : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700 font-semibold">
+                <span>1st Weight: <strong>{firstBaseline.weightKg} kg</strong></span>
+                {firstBaseline.bodyFatPercent !== undefined && (
+                  <span>1st Fat: <strong>{firstBaseline.bodyFatPercent}%</strong></span>
+                )}
+                {firstBaseline.bmi && <span>1st BMI: <strong>{firstBaseline.bmi}</strong></span>}
+                {firstBaseline.waistCm && <span>1st Waist: <strong>{firstBaseline.waistCm} cm</strong></span>}
+                {latestPrevious && latestPrevious.id !== firstBaseline.id && (
+                  <span className="text-emerald-800 font-bold">
+                    • Last Week ({formatDate(latestPrevious.date)}): {latestPrevious.weightKg} kg
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 1: Body Composition & Measurements */}
           <div className="space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
               <Calculator className="w-4 h-4 text-brand-600" />
-              <span>1. Body Composition & Metabolic Readings</span>
+              <span>1. Body Composition &amp; Measurements</span>
             </h3>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-emerald-50/40 p-4 rounded-2xl border border-emerald-100">
@@ -523,28 +579,16 @@ function BodyAssessmentContent() {
                 />
               </div>
 
-              {/* Ideal Weight */}
+              {/* Body Age */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-bold text-slate-700 uppercase">Ideal Weight</label>
-                  {suggestedIdealWeight && !idealWeightInput && (
-                    <button
-                      type="button"
-                      onClick={() => setIdealWeightInput(String(suggestedIdealWeight))}
-                      className="text-[9px] font-black text-brand-700 hover:underline cursor-pointer"
-                    >
-                      Use {suggestedIdealWeight}
-                    </button>
-                  )}
-                </div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Body Age</label>
                 <input
                   type="number"
-                  step="0.1"
-                  min="20"
-                  max="200"
-                  value={idealWeightInput}
-                  onChange={(e) => setIdealWeightInput(e.target.value)}
-                  placeholder={suggestedIdealWeight ? `e.g. ${suggestedIdealWeight}` : 'e.g. 66'}
+                  min="10"
+                  max="120"
+                  value={bodyAgeInput}
+                  onChange={(e) => setBodyAgeInput(e.target.value)}
+                  placeholder="e.g. 48"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900"
                 />
               </div>
@@ -601,20 +645,6 @@ function BodyAssessmentContent() {
                   value={bmrInput}
                   onChange={(e) => setBmrInput(e.target.value)}
                   placeholder={suggestedBmr ? String(suggestedBmr) : 'e.g. 1743'}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900"
-                />
-              </div>
-
-              {/* Body Age */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Body Age</label>
-                <input
-                  type="number"
-                  min="10"
-                  max="120"
-                  value={bodyAgeInput}
-                  onChange={(e) => setBodyAgeInput(e.target.value)}
-                  placeholder="e.g. 48"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900"
                 />
               </div>
@@ -685,7 +715,7 @@ function BodyAssessmentContent() {
           <div className="space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-amber-950 flex items-center gap-1.5">
               <Target className="w-4 h-4 text-gold-600" />
-              <span>2. Targeted Weight & Fat Goals</span>
+              <span>2. Targeted Weight &amp; Fat Goals</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-amber-50/50 p-4 rounded-2xl border border-gold-300/60">
@@ -700,7 +730,7 @@ function BodyAssessmentContent() {
                   max="250"
                   value={targetWeightInput}
                   onChange={(e) => setTargetWeightInput(e.target.value)}
-                  placeholder={idealWeightInput ? `Defaults to Ideal Weight (${idealWeightInput} kg)` : 'e.g. 66'}
+                  placeholder="e.g. 66"
                   className="w-full px-3 py-2 rounded-xl border border-gold-300 bg-white text-xs font-black text-slate-900"
                 />
               </div>
@@ -716,148 +746,28 @@ function BodyAssessmentContent() {
                   max="60"
                   value={targetFatInput}
                   onChange={(e) => setTargetFatInput(e.target.value)}
-                  placeholder={gender === 'Male' ? 'e.g. 18%' : 'e.g. 25%'}
+                  placeholder={custGender === 'Male' ? 'e.g. 18%' : 'e.g. 25%'}
                   className="w-full px-3 py-2 rounded-xl border border-gold-300 bg-white text-xs font-black text-slate-900"
                 />
               </div>
               <p className="sm:col-span-2 text-[10px] text-amber-900 font-semibold">
-                Note: Targeted Weight & Fat appear in the Targets list below. If both current &amp; target values are identical, the entry is automatically omitted.
+                Note: Targeted Weight &amp; Fat appear in the Targets list below. If both current &amp; target values are identical, the entry is omitted.
               </p>
             </div>
           </div>
 
-          {/* SECTION 3: Personal, Joining & Family Details (Card Right Block) */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-brand-600" />
-              <span>3. Joining & Family Record Details</span>
-            </h3>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Date of Joining</label>
-                <input
-                  type="date"
-                  value={dateOfJoining}
-                  onChange={(e) => setDateOfJoining(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Gender</label>
-                <select
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                >
-                  <option value="Female">Female</option>
-                  <option value="Male">Male</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Age</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="110"
-                  value={ageInput}
-                  onChange={(e) => setAgeInput(e.target.value)}
-                  placeholder="e.g. 34"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Occupation</label>
-                <input
-                  type="text"
-                  value={occupation}
-                  onChange={(e) => setOccupation(e.target.value)}
-                  placeholder="e.g. Teacher"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Spouse Name</label>
-                <input
-                  type="text"
-                  value={spouseName}
-                  onChange={(e) => setSpouseName(e.target.value)}
-                  placeholder="e.g. J. Babu"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Spouse D.O.B</label>
-                <input
-                  type="date"
-                  value={spouseDob}
-                  onChange={(e) => setSpouseDob(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Spouse Occupation</label>
-                <input
-                  type="text"
-                  value={spouseOccupation}
-                  onChange={(e) => setSpouseOccupation(e.target.value)}
-                  placeholder="e.g. Driver"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">No. of Kids</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="20"
-                  value={noOfKids}
-                  onChange={(e) => setNoOfKids(e.target.value)}
-                  placeholder="e.g. 2"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Anniversary Date</label>
-                <input
-                  type="date"
-                  value={anniversaryDate}
-                  onChange={(e) => setAnniversaryDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-
-              <div className="col-span-2 sm:col-span-3">
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Kid&apos;s D.O.B</label>
-                <input
-                  type="text"
-                  value={kidsDob}
-                  onChange={(e) => setKidsDob(e.target.value)}
-                  placeholder="e.g. 07/05/2016, 08/03/2018"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Assessment Notes */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Coach Notes (Optional)</label>
-            <input
-              type="text"
-              value={assessmentNotes}
-              onChange={(e) => setAssessmentNotes(e.target.value)}
-              placeholder="Any dietary observation or morning check remarks..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/50 focus:bg-white outline-none"
+          {/* SECTION 3: Health Condition Note */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+              <ClipboardList className="w-4 h-4 text-brand-600" />
+              <span>Health condition before using the products</span>
+            </label>
+            <textarea
+              rows={2}
+              value={healthConditionNotes}
+              onChange={(e) => setHealthConditionNotes(e.target.value)}
+              placeholder="Describe member's health condition before starting the nutrition products (e.g. joint pain, acidity, thyroid, fatigue, BP, diabetes)..."
+              className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 text-xs text-slate-900 bg-emerald-50/20 focus:bg-white outline-none resize-none"
             />
           </div>
 
@@ -867,7 +777,7 @@ function BodyAssessmentContent() {
               className="px-6 py-3 rounded-2xl bg-gradient-to-r from-brand-600 to-emerald-700 hover:from-brand-500 hover:to-emerald-600 text-white font-black text-xs shadow-lg shadow-brand-600/20 flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4 text-gold-300" />
-              <span>Save Body Assessment Record</span>
+              <span>Save Body Assessment</span>
             </button>
           </div>
         </form>
@@ -919,14 +829,14 @@ function BodyAssessmentContent() {
 
             <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-emerald-800/60">
               <div className="bg-emerald-950/60 p-3 rounded-2xl border border-emerald-800/60">
-                <p className="text-[10px] font-bold uppercase text-gold-400">Healthy BMI Range</p>
-                <p className="font-black text-white text-sm mt-0.5">{liveBmiCalc.idealWeightRange}</p>
-              </div>
-              <div className="bg-emerald-950/60 p-3 rounded-2xl border border-emerald-800/60">
                 <p className="text-[10px] font-bold uppercase text-gold-400">Est. BMR</p>
                 <p className="font-black text-emerald-300 text-sm mt-0.5">
                   {bmrInput ? `${bmrInput} kcal` : suggestedBmr ? `${suggestedBmr} kcal` : '--'}
                 </p>
+              </div>
+              <div className="bg-emerald-950/60 p-3 rounded-2xl border border-emerald-800/60">
+                <p className="text-[10px] font-bold uppercase text-gold-400">Check Date</p>
+                <p className="font-black text-white text-xs mt-1">{formatDate(checkDate)}</p>
               </div>
             </div>
 
@@ -967,7 +877,7 @@ function BodyAssessmentContent() {
               </span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Members with active Weight or Fat targets. Entries where current &amp; target values are identical are automatically excluded.
+              Members with active Weight or Fat targets. Entries where current &amp; target values are identical are automatically omitted.
             </p>
           </div>
         </div>
@@ -978,9 +888,9 @@ function BodyAssessmentContent() {
               <tr className="bg-amber-50/50 border-b border-gold-200/60 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
                 <th className="py-3.5 px-4">Customer</th>
                 <th className="py-3.5 px-4">Date</th>
-                <th className="py-3.5 px-4">Current Weight vs Ideal / Target</th>
+                <th className="py-3.5 px-4">Current → Target Weight</th>
                 <th className="py-3.5 px-4">Targeted Weight</th>
-                <th className="py-3.5 px-4">Current Fat vs Target Fat</th>
+                <th className="py-3.5 px-4">Current → Target Fat</th>
                 <th className="py-3.5 px-4">Targeted Fat</th>
               </tr>
             </thead>
@@ -991,7 +901,7 @@ function BodyAssessmentContent() {
                     <Flame className="w-8 h-8 mx-auto text-amber-200 mb-1.5" />
                     <p className="font-bold text-slate-600">No differing Targeted Weight or Fat entries</p>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Targets appear here when Ideal/Targeted Weight differs from Current Weight or Target Fat differs from Current Fat.
+                      Targets appear here when Targeted Weight differs from Current Weight or Target Fat differs from Current Fat.
                     </p>
                   </td>
                 </tr>
@@ -1043,154 +953,387 @@ function BodyAssessmentContent() {
         </div>
       </div>
 
-      {/* SECTION B: FULL BODY ASSESSMENT HISTORY TABLE */}
+      {/* SECTION B: BODY ASSESSMENT COMPLETE RECORDS & WEEKLY RESULTS */}
       <div className="bg-white rounded-3xl shadow-sm border border-emerald-100/80 overflow-hidden">
-        <div className="p-5 border-b border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-5 border-b border-emerald-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
               <Activity className="w-5 h-5 text-brand-600" />
-              <span>Body Assessment Complete Records</span>
+              <span>Body Assessment Complete Records &amp; Weekly Results</span>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                {bmiRecords.length} Records
+                {bmiRecords.length} Entries
               </span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Full customer card metrics including body composition, measurements, family details &amp; targets.
+              Compare 1st baseline vs weekly check-ins to see exact weight, fat, BMI, and inch results week by week.
             </p>
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={historySearch}
-              onChange={(e) => setHistorySearch(e.target.value)}
-              placeholder="Search member name or phone..."
-              className="pl-8 pr-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand-500 outline-none w-56"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            {/* View Switcher: Weekly Results vs All Records Table */}
+            <div className="flex items-center space-x-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setRecordViewMode('weekly')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                  recordViewMode === 'weekly'
+                    ? 'bg-emerald-800 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Weekly Results View
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecordViewMode('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                  recordViewMode === 'all'
+                    ? 'bg-emerald-800 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All Entries Table
+              </button>
+            </div>
+
+            {/* Customer Filter */}
+            <select
+              value={weeklyCustomerFilter}
+              onChange={(e) => setWeeklyCustomerFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 outline-none"
+            >
+              <option value="All">All Customers</option>
+              {customersWithAssessments.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Search member or condition..."
+                className="pl-8 pr-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand-500 outline-none w-48"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="bg-emerald-50/40 border-b border-emerald-100 text-slate-600 font-bold uppercase tracking-wider text-[11px]">
-                <th className="py-3.5 px-4">Date &amp; Joined</th>
-                <th className="py-3.5 px-4">Customer &amp; Family Details</th>
-                <th className="py-3.5 px-4">Height / Weight / Ideal</th>
-                <th className="py-3.5 px-4">Fat / V.Fat / BMR / Body Age</th>
-                <th className="py-3.5 px-4">BMI Status</th>
-                <th className="py-3.5 px-4">Chest / Waist / Hip</th>
-                <th className="py-3.5 px-4">Targeted Weight &amp; Fat</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredRecords.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    <Scale className="w-9 h-9 mx-auto text-emerald-200 mb-2" />
-                    <p className="font-bold text-slate-600">No Body Assessments recorded yet</p>
-                    <p className="text-xs text-slate-400 mt-0.5">Fill out the Customer Service Record card above to record the first assessment.</p>
-                  </td>
-                </tr>
-              ) : (
-                filteredRecords.map(rec => {
-                  const st = getCategoryStyle(rec.category);
-                  const t = computeTargetMetrics(rec);
-                  return (
-                    <tr key={rec.id} className="hover:bg-emerald-50/20 transition-colors align-top">
-                      <td className="py-3.5 px-4">
-                        <p className="font-bold text-slate-800">{formatDate(rec.date)}</p>
-                        {rec.dateOfJoining && (
-                          <p className="text-[10px] text-slate-500 mt-0.5">Joined: {formatDate(rec.dateOfJoining)}</p>
-                        )}
-                      </td>
+        {/* WEEKLY RESULTS VIEW (Grouped Customer-by-Customer Week Timeline) */}
+        {recordViewMode === 'weekly' ? (
+          <div className="p-5 space-y-5">
+            {weeklyGroupedByCustomer.length === 0 ? (
+              <div className="py-12 text-center text-slate-400">
+                <Scale className="w-9 h-9 mx-auto text-emerald-200 mb-2" />
+                <p className="font-bold text-slate-600">No Body Assessments recorded yet</p>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Save the first assessment above; subsequent weekly dates will show side-by-side weekly results here.
+                </p>
+              </div>
+            ) : (
+              weeklyGroupedByCustomer.map(group => {
+                const baseline = group.records[0];
+                const latest = group.records[group.records.length - 1];
+                const overallWeightDelta = formatDelta(latest.weightKg, baseline.weightKg, ' kg');
+                const overallFatDelta = formatDelta(latest.bodyFatPercent, baseline.bodyFatPercent, '%');
+                const overallWaistDelta = formatDelta(latest.waistCm, baseline.waistCm, ' cm');
+                const healthNote = group.records.find(r => r.notes)?.notes;
 
-                      <td className="py-3.5 px-4">
-                        <p className="font-black text-slate-900">{rec.customerName}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">
-                          {rec.customerPhone} • {rec.gender}, {rec.age}y
-                        </p>
-                        {rec.occupation && (
-                          <p className="text-[10px] text-slate-600">Occ: {rec.occupation}</p>
-                        )}
-                        {rec.spouseName && (
-                          <p className="text-[10px] text-slate-600">
-                            Spouse: {rec.spouseName} {rec.spouseOccupation ? `(${rec.spouseOccupation})` : ''}
-                          </p>
-                        )}
-                        {(rec.noOfKids !== undefined || rec.anniversaryDate) && (
-                          <p className="text-[10px] text-slate-500">
-                            {rec.noOfKids !== undefined ? `Kids: ${rec.noOfKids}` : ''}
-                            {rec.anniversaryDate ? ` • Anniv: ${formatDate(rec.anniversaryDate)}` : ''}
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 space-y-0.5">
-                        <p className="font-bold text-slate-900">{rec.heightCm} cm • {rec.weightKg} kg</p>
-                        {rec.idealWeightKg && (
-                          <p className="text-[10px] text-emerald-700 font-bold">Ideal Wt: {rec.idealWeightKg} kg</p>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-[11px] text-slate-700 space-y-0.5">
-                        <p>
-                          Fat: <strong>{rec.bodyFatPercent !== undefined ? `${rec.bodyFatPercent}%` : '—'}</strong> • V.Fat:{' '}
-                          <strong>{rec.visceralFat !== undefined ? rec.visceralFat : '—'}</strong>
-                        </p>
-                        <p>
-                          BMR: <strong>{rec.bmr !== undefined ? `${rec.bmr}` : '—'}</strong> • Body Age:{' '}
-                          <strong>{rec.bodyAge !== undefined ? rec.bodyAge : '—'}</strong>
-                        </p>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-black text-sm text-slate-900 font-mono">{rec.bmi.toFixed(1)}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${st.badge}`}>
-                            {rec.category}
+                return (
+                  <div
+                    key={group.customerId}
+                    className="rounded-3xl border border-emerald-200/80 bg-emerald-50/20 overflow-hidden shadow-2xs"
+                  >
+                    {/* Customer Weekly Summary Header */}
+                    <div className="p-4 bg-gradient-to-r from-emerald-950 via-forest-900 to-emerald-950 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-black text-white">{group.customerName}</h3>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-emerald-200">
+                            {group.customerPhone} • {group.customerId}
+                          </span>
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-300 border border-gold-400/40">
+                            {group.records.length} Week{group.records.length > 1 ? 's' : ''} Recorded
                           </span>
                         </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-[11px] text-slate-700 space-y-0.5">
-                        {rec.chestCm || rec.waistCm || rec.hipCm ? (
-                          <>
-                            {rec.chestCm && <p>Chest: <strong>{rec.chestCm}</strong></p>}
-                            {rec.waistCm && <p>Waist: <strong>{rec.waistCm}</strong></p>}
-                            {rec.hipCm && <p>Hip: <strong>{rec.hipCm}</strong></p>}
-                          </>
-                        ) : (
-                          <span className="text-slate-400">—</span>
+                        {healthNote && (
+                          <p className="text-[11px] text-amber-200 mt-1 font-medium">
+                            <strong>Health condition before using the products:</strong> {healthNote}
+                          </p>
                         )}
-                      </td>
+                      </div>
 
-                      <td className="py-3.5 px-4 space-y-1">
-                        {t.bothSameOrNone ? (
-                          <span className="text-[11px] text-slate-400 font-medium">—</span>
-                        ) : (
-                          <>
-                            {t.hasWeightGoal && (
-                              <span className="block px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-200 w-fit">
-                                Target Wt: {t.effectiveTargetWeight} kg ({t.weightDelta > 0 ? '+' : ''}{t.weightDelta} kg)
-                              </span>
-                            )}
-                            {t.hasFatGoal && (
-                              <span className="block px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 text-rose-800 border border-rose-200 w-fit">
-                                Target Fat: {t.effectiveTargetFat}% ({t.fatDelta > 0 ? '+' : ''}{t.fatDelta}%)
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                      {/* Overall Results Badges (Latest vs 1st Check) */}
+                      {group.records.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-emerald-300 font-bold mr-1">Total Result:</span>
+                          {overallWeightDelta && (
+                            <span className={`px-2.5 py-1 rounded-xl font-black flex items-center gap-1 ${
+                              overallWeightDelta.improved ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'
+                            }`}>
+                              {overallWeightDelta.improved ? <TrendingDown className="w-3 h-3" /> : <TrendingUp className="w-3 h-3" />}
+                              Wt {overallWeightDelta.text}
+                            </span>
+                          )}
+                          {overallFatDelta && (
+                            <span className={`px-2.5 py-1 rounded-xl font-black ${
+                              overallFatDelta.improved ? 'bg-emerald-400 text-slate-950' : 'bg-amber-400 text-slate-950'
+                            }`}>
+                              Fat {overallFatDelta.text}
+                            </span>
+                          )}
+                          {overallWaistDelta && (
+                            <span className={`px-2.5 py-1 rounded-xl font-black ${
+                              overallWaistDelta.improved ? 'bg-gold-400 text-slate-950' : 'bg-amber-400 text-slate-950'
+                            }`}>
+                              Waist {overallWaistDelta.text}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Week-by-Week Rows */}
+                    <div className="overflow-x-auto bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+                            <th className="py-2.5 px-3">Week / Date</th>
+                            <th className="py-2.5 px-3">Height &amp; Weight</th>
+                            <th className="py-2.5 px-3">Fat %</th>
+                            <th className="py-2.5 px-3">V.Fat</th>
+                            <th className="py-2.5 px-3">BMR</th>
+                            <th className="py-2.5 px-3">Body Age</th>
+                            <th className="py-2.5 px-3">BMI</th>
+                            <th className="py-2.5 px-3">Chest / Waist / Hip</th>
+                            <th className="py-2.5 px-3">Weekly Result vs 1st</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {group.records.map((rec, idx) => {
+                            const isFirst = idx === 0;
+                            const prev = idx > 0 ? group.records[idx - 1] : null;
+                            const wtVsFirst = !isFirst ? formatDelta(rec.weightKg, baseline.weightKg, ' kg') : null;
+                            const wtVsPrev = prev ? formatDelta(rec.weightKg, prev.weightKg, ' kg') : null;
+                            const fatVsFirst = !isFirst ? formatDelta(rec.bodyFatPercent, baseline.bodyFatPercent, '%') : null;
+                            const waistVsFirst = !isFirst ? formatDelta(rec.waistCm, baseline.waistCm, ' cm') : null;
+                            const st = getCategoryStyle(rec.category);
+
+                            return (
+                              <tr key={rec.id} className={isFirst ? 'bg-emerald-50/30' : 'hover:bg-slate-50'}>
+                                <td className="py-3 px-3">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                    isFirst ? 'bg-emerald-800 text-gold-300' : 'bg-gold-100 text-amber-900'
+                                  }`}>
+                                    {isFirst ? '1st Baseline' : `Week ${idx + 1}`}
+                                  </span>
+                                  <p className="font-bold text-slate-800 mt-1">{formatDate(rec.date)}</p>
+                                </td>
+
+                                <td className="py-3 px-3">
+                                  <p className="font-black text-slate-900">{rec.weightKg} kg</p>
+                                  <p className="text-[10px] text-slate-500">{rec.heightCm} cm</p>
+                                  {wtVsPrev && (
+                                    <span className={`text-[10px] font-black ${wtVsPrev.improved ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                      ({wtVsPrev.text} vs prev)
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td className="py-3 px-3 font-bold text-slate-800">
+                                  {rec.bodyFatPercent !== undefined ? `${rec.bodyFatPercent}%` : '—'}
+                                </td>
+
+                                <td className="py-3 px-3 font-bold text-slate-800">
+                                  {rec.visceralFat !== undefined ? rec.visceralFat : '—'}
+                                </td>
+
+                                <td className="py-3 px-3 font-bold text-slate-800">
+                                  {rec.bmr !== undefined ? rec.bmr : '—'}
+                                </td>
+
+                                <td className="py-3 px-3 font-bold text-slate-800">
+                                  {rec.bodyAge !== undefined ? rec.bodyAge : '—'}
+                                </td>
+
+                                <td className="py-3 px-3">
+                                  <span className="font-black font-mono text-slate-900">{rec.bmi.toFixed(1)}</span>
+                                  <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-black border ${st.badge}`}>
+                                    {rec.category}
+                                  </span>
+                                </td>
+
+                                <td className="py-3 px-3 text-[11px] text-slate-700">
+                                  {rec.chestCm || rec.waistCm || rec.hipCm ? (
+                                    <span>
+                                      {rec.chestCm ?? '—'} / {rec.waistCm ?? '—'} / {rec.hipCm ?? '—'} cm
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
+
+                                <td className="py-3 px-3">
+                                  {isFirst ? (
+                                    <span className="text-[10px] font-bold text-slate-400">Starting Point</span>
+                                  ) : (
+                                    <div className="flex flex-wrap gap-1">
+                                      {wtVsFirst && (
+                                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                          wtVsFirst.improved ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                                        }`}>
+                                          Wt: {wtVsFirst.text}
+                                        </span>
+                                      )}
+                                      {fatVsFirst && (
+                                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                          fatVsFirst.improved ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                                        }`}>
+                                          Fat: {fatVsFirst.text}
+                                        </span>
+                                      )}
+                                      {waistVsFirst && (
+                                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                          waistVsFirst.improved ? 'bg-gold-100 text-amber-900' : 'bg-rose-100 text-rose-700'
+                                        }`}>
+                                          Waist: {waistVsFirst.text}
+                                        </span>
+                                      )}
+                                      {!wtVsFirst && !fatVsFirst && !waistVsFirst && (
+                                        <span className="text-[10px] text-slate-400">No change</span>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : (
+          /* ALL ENTRIES TABLE VIEW */
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-emerald-50/40 border-b border-emerald-100 text-slate-600 font-bold uppercase tracking-wider text-[11px]">
+                  <th className="py-3.5 px-4">Assessment Date</th>
+                  <th className="py-3.5 px-4">Customer</th>
+                  <th className="py-3.5 px-4">Height &amp; Weight</th>
+                  <th className="py-3.5 px-4">Fat / V.Fat / BMR / Body Age</th>
+                  <th className="py-3.5 px-4">BMI Status</th>
+                  <th className="py-3.5 px-4">Chest / Waist / Hip</th>
+                  <th className="py-3.5 px-4">Health Condition &amp; Targets</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <Scale className="w-9 h-9 mx-auto text-emerald-200 mb-2" />
+                      <p className="font-bold text-slate-600">No Body Assessments recorded yet</p>
+                      <p className="text-xs text-slate-400 mt-0.5">Save an assessment above to start tracking weekly results.</p>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRecords.map(rec => {
+                    const st = getCategoryStyle(rec.category);
+                    const t = computeTargetMetrics(rec);
+                    const base = customerBaselineMap[rec.customerId];
+                    const wtDiff = base && base.id !== rec.id ? formatDelta(rec.weightKg, base.weightKg, ' kg') : null;
+
+                    return (
+                      <tr key={rec.id} className="hover:bg-emerald-50/20 transition-colors align-top">
+                        <td className="py-3.5 px-4 font-bold text-slate-800">
+                          {formatDate(rec.date)}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <p className="font-black text-slate-900">{rec.customerName}</p>
+                          <p className="text-[10px] text-slate-500 font-mono">
+                            {rec.customerPhone} • {rec.customerId}
+                          </p>
+                        </td>
+
+                        <td className="py-3.5 px-4 space-y-0.5">
+                          <p className="font-bold text-slate-900">{rec.heightCm} cm • {rec.weightKg} kg</p>
+                          {wtDiff && (
+                            <span className={`inline-block text-[10px] font-black px-1.5 py-0.5 rounded ${
+                              wtDiff.improved ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                            }`}>
+                              {wtDiff.text} vs 1st
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-[11px] text-slate-700 space-y-0.5">
+                          <p>
+                            Fat: <strong>{rec.bodyFatPercent !== undefined ? `${rec.bodyFatPercent}%` : '—'}</strong> • V.Fat:{' '}
+                            <strong>{rec.visceralFat !== undefined ? rec.visceralFat : '—'}</strong>
+                          </p>
+                          <p>
+                            BMR: <strong>{rec.bmr !== undefined ? `${rec.bmr}` : '—'}</strong> • Body Age:{' '}
+                            <strong>{rec.bodyAge !== undefined ? rec.bodyAge : '—'}</strong>
+                          </p>
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black text-sm text-slate-900 font-mono">{rec.bmi.toFixed(1)}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${st.badge}`}>
+                              {rec.category}
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-[11px] text-slate-700 space-y-0.5">
+                          {rec.chestCm || rec.waistCm || rec.hipCm ? (
+                            <>
+                              {rec.chestCm && <p>Chest: <strong>{rec.chestCm}</strong></p>}
+                              {rec.waistCm && <p>Waist: <strong>{rec.waistCm}</strong></p>}
+                              {rec.hipCm && <p>Hip: <strong>{rec.hipCm}</strong></p>}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 space-y-1 max-w-xs">
+                          {rec.notes && (
+                            <p className="text-[11px] text-slate-700 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200">
+                              <span className="font-bold text-slate-900">Before Condition:</span> {rec.notes}
+                            </p>
+                          )}
+                          {!t.bothSameOrNone && (
+                            <div className="flex flex-wrap gap-1">
+                              {t.hasWeightGoal && (
+                                <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-200">
+                                  Target Wt: {t.effectiveTargetWeight} kg ({t.weightDelta > 0 ? '+' : ''}{t.weightDelta} kg)
+                                </span>
+                              )}
+                              {t.hasFatGoal && (
+                                <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 text-rose-800 border border-rose-200">
+                                  Target Fat: {t.effectiveTargetFat}% ({t.fatDelta > 0 ? '+' : ''}{t.fatDelta}%)
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Registration Enrollment Bill Modal */}

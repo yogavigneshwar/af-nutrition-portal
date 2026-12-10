@@ -17,7 +17,7 @@ export default function CatalogPage() {
 
   // Stock Adjustment Modal
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [newStockVal, setNewStockVal] = useState<number>(0);
+  const [newStockInput, setNewStockInput] = useState<string>('0');
   const [stockReason, setStockReason] = useState<'Restock' | 'Damage/Waste' | 'Manual Audit'>('Restock');
   const [showStockModal, setShowStockModal] = useState(false);
 
@@ -28,10 +28,10 @@ export default function CatalogPage() {
     name: '',
     category: 'Shakes' as ProductCategory,
     description: '',
-    price: 150,
-    costPrice: 65,
-    stock: 25,
-    minStockAlert: 8,
+    price: '150',
+    costPrice: '65',
+    stock: '0',
+    minStockAlert: '8',
     active: true,
     flavor: '',
   });
@@ -47,14 +47,16 @@ export default function CatalogPage() {
 
   const handleOpenStockModal = (product: Product) => {
     setSelectedProduct(product);
-    setNewStockVal(product.stock);
+    setNewStockInput(String(product.stock));
     setShowStockModal(true);
   };
 
   const handleSaveStock = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct) return;
-    updateProductStock(selectedProduct.id, Number(newStockVal), stockReason);
+    const parsed = parseInt(newStockInput, 10);
+    const finalStock = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+    updateProductStock(selectedProduct.id, finalStock, stockReason);
     setShowStockModal(false);
   };
 
@@ -66,10 +68,10 @@ export default function CatalogPage() {
       name: newProd.name,
       category: newProd.category,
       description: newProd.description,
-      price: Number(newProd.price),
-      costPrice: Number(newProd.costPrice),
-      stock: Number(newProd.stock),
-      minStockAlert: Number(newProd.minStockAlert),
+      price: Math.max(0, parseFloat(newProd.price) || 0),
+      costPrice: Math.max(0, parseFloat(newProd.costPrice) || 0),
+      stock: Math.max(0, parseInt(newProd.stock, 10) || 0),
+      minStockAlert: Math.max(0, parseInt(newProd.minStockAlert, 10) || 0),
       active: newProd.active,
       flavor: newProd.flavor,
     });
@@ -79,10 +81,10 @@ export default function CatalogPage() {
       name: '',
       category: 'Shakes',
       description: '',
-      price: 150,
-      costPrice: 65,
-      stock: 25,
-      minStockAlert: 8,
+      price: '150',
+      costPrice: '65',
+      stock: '0',
+      minStockAlert: '8',
       active: true,
       flavor: '',
     });
@@ -226,13 +228,26 @@ export default function CatalogPage() {
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => handleOpenStockModal(p)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs inline-flex items-center gap-1 transition-colors border border-emerald-200/60"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Adjust Stock</span>
-                      </button>
+                      <div className="inline-flex items-center space-x-1.5">
+                        {p.stock > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => updateProductStock(p.id, 0, 'Manual Audit')}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors border border-rose-200 cursor-pointer"
+                            title="Set stock to 0"
+                          >
+                            Set 0
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenStockModal(p)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs inline-flex items-center gap-1 transition-colors border border-emerald-200/60 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Adjust Stock</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -252,16 +267,25 @@ export default function CatalogPage() {
       >
         <form onSubmit={handleSaveStock} className="space-y-4 text-xs">
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              New Total Stock Units *
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                New Total Stock Units *
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStockInput('0');
+                  setStockReason('Manual Audit');
+                }}
+                className="text-[11px] font-black text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-0.5 rounded-lg border border-rose-200 cursor-pointer"
+              >
+                Set to 0
+              </button>
+            </div>
             <input
               type="number"
-              value={newStockVal === 0 ? '' : newStockVal}
-              onChange={(e) => {
-                const val = e.target.value;
-                setNewStockVal(val === '' ? 0 : parseInt(val, 10) || 0);
-              }}
+              value={newStockInput}
+              onChange={(e) => setNewStockInput(e.target.value)}
               placeholder="0"
               className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200/80 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-brand-500/20"
               min={0}
@@ -377,11 +401,8 @@ export default function CatalogPage() {
               </label>
               <input
                 type="number"
-                value={newProd.price === 0 ? '' : newProd.price}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setNewProd({ ...newProd, price: val === '' ? 0 : parseInt(val, 10) || 0 });
-                }}
+                value={newProd.price}
+                onChange={(e) => setNewProd({ ...newProd, price: e.target.value })}
                 placeholder="0"
                 className="w-full px-3 py-2 rounded-xl border border-emerald-200/80 text-xs font-bold"
                 min={0}
@@ -395,11 +416,8 @@ export default function CatalogPage() {
               </label>
               <input
                 type="number"
-                value={newProd.costPrice === 0 ? '' : newProd.costPrice}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setNewProd({ ...newProd, costPrice: val === '' ? 0 : parseInt(val, 10) || 0 });
-                }}
+                value={newProd.costPrice}
+                onChange={(e) => setNewProd({ ...newProd, costPrice: e.target.value })}
                 placeholder="0"
                 className="w-full px-3 py-2 rounded-xl border border-emerald-200/80 text-xs font-bold"
                 min={0}
@@ -413,11 +431,8 @@ export default function CatalogPage() {
               </label>
               <input
                 type="number"
-                value={newProd.stock === 0 ? '' : newProd.stock}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setNewProd({ ...newProd, stock: val === '' ? 0 : parseInt(val, 10) || 0 });
-                }}
+                value={newProd.stock}
+                onChange={(e) => setNewProd({ ...newProd, stock: e.target.value })}
                 placeholder="0"
                 className="w-full px-3 py-2 rounded-xl border border-emerald-200/80 text-xs"
                 min={0}
@@ -430,12 +445,9 @@ export default function CatalogPage() {
               </label>
               <input
                 type="number"
-                value={newProd.minStockAlert === 0 ? '' : newProd.minStockAlert}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setNewProd({ ...newProd, minStockAlert: val === '' ? 0 : parseInt(val, 10) || 0 });
-                }}
-                placeholder="5"
+                value={newProd.minStockAlert}
+                onChange={(e) => setNewProd({ ...newProd, minStockAlert: e.target.value })}
+                placeholder="0"
                 className="w-full px-3 py-2 rounded-xl border border-emerald-200/80 text-xs"
                 min={0}
               />
